@@ -1,8 +1,10 @@
 import XCTest
 final class WorkflowTests: XCTestCase {
     private func tapWhenHittable(_ element: XCUIElement, in app: XCUIApplication) {
-        if !element.isHittable { app.swipeUp() }
-        element.tap()
+        if element.isHittable { element.tap(); return }
+        app.swipeUp()
+        if element.isHittable { element.tap(); return }
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
     @MainActor func testDestinationsAndCreation() throws {
         let app = XCUIApplication()
