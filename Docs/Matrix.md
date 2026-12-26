@@ -14,3 +14,5 @@ PASS requires observed behavior or a specific checked artifact. Each group inclu
 |C|Recurrence DST and month boundary, conflicts, reminders capped at 48, leap day expiry|Docs/Planning.log|PASS|
 |D|Themes, original icons, widgets, App Intents, Live Activity views|Artwork, Shared and Widgets|NOT TESTED|
 |E|On-device recognition, voice preview, insights, Spotlight, HTTPS browser, local permissions, ActivityKit|App/Assistant.swift Browser.swift Services.swift|NOT TESTED|
+|F|ARKit world tracking, manipulations, ARWorldMap, privacy controls, workload|Supported physical iPhone unavailable|BLOCKED|
+|G|App and extension integration, simulator, unsigned build and UI workflow|CI to run|NOT TESTED|
