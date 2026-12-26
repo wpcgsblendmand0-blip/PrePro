@@ -45,8 +45,8 @@ struct SpatialView: View {
     var available: Bool { ARWorldTrackingConfiguration.isSupported && permission == .authorized }
     var body: some View {
         ZStack {
-            if store.page == .ar && phase == .active && available && focus == nil && !store.locked {
-                RoomView(store:store,selected:$selected,status:$status,panels:panels,signal:store.signal,save:save)
+            if store.page == .ar && phase == .active && available && !store.locked {
+                RoomView(store:store,selected:$selected,status:$status,panels:panels,signal:store.signal,save:save,paused:focus != nil)
                     .id(session).ignoresSafeArea()
             } else if !available {
                 VStack {
@@ -199,6 +199,7 @@ struct RoomView: UIViewRepresentable {
     let panels: [Panel]
     let signal: Int
     let save: Int
+    let paused: Bool
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> ARView {
         let view = ARView(frame:.zero,cameraMode:.ar,automaticallyConfigureSession:false)
@@ -208,7 +209,12 @@ struct RoomView: UIViewRepresentable {
     func updateUIView(_ uiView: ARView,context: Context) {
         let c = context.coordinator
         let capture = c.owner.save != save
+        let change = c.owner.paused != paused
         c.owner = self
+        if change {
+            if paused { uiView.session.pause() }
+            else if let config = uiView.session.configuration { c.keys.removeAll(); uiView.session.run(config) }
+        }
         if capture { c.capture() }
         c.refresh()
     }
@@ -280,7 +286,7 @@ struct RoomView: UIViewRepresentable {
             }
         }
         func refresh() {
-            guard let view, adequate, !waiting, gesture == nil else { return }
+            guard let view, adequate, !waiting, gesture == nil, !owner.paused else { return }
             let thermal = ProcessInfo.processInfo.thermalState
             if thermal != lastThermal {
                 lastThermal = thermal
@@ -304,7 +310,9 @@ struct RoomView: UIViewRepresentable {
                     Task { @MainActor in self.commit(copy,onlyEmpty:true) }
                     continue
                 }
-                let key = "\(p)-\(owner.signal)-\(owner.selected == p.id)-\(thermal.rawValue)"
+                let timed = p.type == .renders || p.type == .focus
+                let refreshSlot = timed ? Int(Date().timeIntervalSince1970) / (thermal.rawValue >= 2 ? 30 : 5) : 0
+                let key = "\(p)-\(owner.signal)-\(owner.selected == p.id)-\(thermal.rawValue)-\(refreshSlot)"
                 if keys[p.id] == key { continue }
                 let anchor = AnchorEntity(world:simd_float4x4(values:p.transform))
                 let model = ModelEntity(mesh:.generatePlane(width:0.56,height:0.34,cornerRadius:0.024))
@@ -338,7 +346,10 @@ struct RoomView: UIViewRepresentable {
                 line(p.type.rawValue,30,34)
                 if !p.url.isEmpty {
                     line(URL(string:p.url)?.host ?? "Browser",105,27)
-                    line("Focus to browse and play media",180,22,.lightGray)
+                    if let image = PagePreviews.cache.object(forKey:p.id as NSUUID) {
+                        let scale = min(490 / image.size.width,175 / image.size.height)
+                        image.draw(in:CGRect(x:32,y:145,width:image.size.width*scale,height:image.size.height*scale))
+                    } else { line("Focus to browse and play media",180,22,.lightGray) }
                 } else if rows.isEmpty { line("No matching work",104,25,.lightGray) }
                 for (i,r) in rows.prefix(4).enumerated() {
                     let detail = r.kind.timer ? clockText(r.left(.now)) : owner.store.db.progress(r.id)?.formatted(.percent) ?? r.status.rawValue

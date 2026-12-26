@@ -94,6 +94,7 @@ enum Page: String, CaseIterable, Hashable {
     var diagnostic = ""
     private var updates: Task<Void,Never>?
     var lastTouch = Date()
+    private var container: ModelContainer?
     private var context: ModelContext?
     private var journal: DataV1.Journal?
     var prefs: Preferences { db.settings }
@@ -110,6 +111,7 @@ enum Page: String, CaseIterable, Hashable {
             c.autosaveEnabled = false
             journal = try c.fetch(FetchDescriptor<DataV1.Journal>()).first
             if let journal { db = try Library.decode(journal.data) }
+            self.container = container
             context = c
             loadError = nil; locked = protected
             if !locked { reconcile() }
@@ -128,7 +130,7 @@ enum Page: String, CaseIterable, Hashable {
             if journal == nil { context.insert(row) }
             row.data = bytes
             try context.save()
-            journal = row; db = copy; publish()
+            journal = row; db = copy; lastTouch = .now; publish()
             return true
         } catch { context?.rollback(); self.error = error.localizedDescription; return false }
     }
@@ -186,6 +188,7 @@ enum Page: String, CaseIterable, Hashable {
     }
     func unlock() { lastTouch = .now; locked = false; reconcile() }
     func lock() {
+        PagePreviews.cache.removeAllObjects()
         if protected { editing = nil; opened = nil; locked = true; publish() }
     }
 }

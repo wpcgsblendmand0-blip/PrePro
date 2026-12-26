@@ -3,6 +3,14 @@ import WebKit
 import SafariServices
 import Network
 
+@MainActor enum PagePreviews {
+    static let cache: NSCache<NSUUID,UIImage> = {
+        let previews = NSCache<NSUUID,UIImage>()
+        previews.countLimit = 15
+        previews.totalCostLimit = 6 * 1024 * 1024
+        return previews
+    }()
+}
 @MainActor final class WebSession: NSObject, ObservableObject, WKNavigationDelegate {
     let view: WKWebView
     @Published var address = "", message = "", loading = false, offline = false
@@ -95,6 +103,18 @@ struct Browser: View {
                 }.disabled(session.view.url == nil)
                 Menu("Media",systemImage:"speaker.wave.2") {
                     Button("Pause all") { session.view.pauseAllMediaPlayback() }
+                    if let panel {
+                        Button("Use visible page as panel preview") {
+                            let options = WKSnapshotConfiguration()
+                            options.snapshotWidth = 320
+                            session.view.takeSnapshot(with:options) { image,_ in
+                                if let image {
+                                    PagePreviews.cache.setObject(image,forKey:panel as NSUUID,cost:Int(image.size.width * image.size.height * image.scale * image.scale * 4))
+                                    session.message = "Preview held in memory. Protected media may be blank."
+                                } else { session.message = "Preview unavailable. Focus to browse." }
+                            }
+                        }.disabled(session.view.url == nil)
+                    }
                     Button(muted ? "Unmute page" : "Mute page") { muted.toggle(); muteMedia() }
                     Text("Use the player and iPhone volume controls. Some players require Safari.")
                 }
@@ -103,9 +123,12 @@ struct Browser: View {
         .onAppear {
             guard !started else { return }; started = true
             muted = store.db.workspace.panels.first(where:{ $0.id == panel })?.muted ?? store.prefs.mute
-            session.changed = { url in
+            let owner = store, panelID = panel
+            session.changed = { [weak owner] url in
+                guard let store = owner else { return }
+                if let panelID { PagePreviews.cache.removeObject(forKey:panelID as NSUUID) }
                 store.change { db in
-                    if let i = db.workspace.panels.firstIndex(where:{ $0.id == panel }) { db.workspace.panels[i].url = url.absoluteString }
+                    if let i = db.workspace.panels.firstIndex(where:{ $0.id == panelID }) { db.workspace.panels[i].url = url.absoluteString }
                     if db.settings.history { db.visits = Array(([url.absoluteString] + db.visits).prefix(100)) }
                 }
             }

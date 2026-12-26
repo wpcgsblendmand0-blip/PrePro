@@ -17,7 +17,7 @@ struct Snapshot: Codable {
     }
     static func write(_ library: Library, hidden: Bool) throws {
         guard let url = location else { throw Issue("Enable App Groups in both targets.") }
-        let records = hidden ? [] : library.active.filter { r in
+        let records: [Record] = hidden ? [] : library.active.filter { r in
             [.project,.task,.child,.focus,.render,.scene,.story,.script,.milestone,.block].contains(r.kind)
         }.map { r in
             var copy = r
