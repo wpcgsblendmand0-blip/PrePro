@@ -19,18 +19,35 @@ struct BackupSettings: View {
     @State private var preview = false
     @State private var candidate: Library?
     @State private var document: BackupFile?
+    @State private var secure = true
+    @State private var busy = false
+    @State private var pass = ""
+    @State private var repeatPass = ""
     @State private var message = ""
     var body: some View {
         Form {
             Text("Your library stays on this iPhone. Uninstalling or losing it may lose your work. PrePro provides no cloud restore.")
-            Text("A PrePro JSON backup includes project text, panel settings and browsing history. It is readable by anyone with the file. Save to a protected location under On My iPhone. Credentials and room scans are excluded.")
+            Text("Backups include text, panel settings and browsing history. Use On My iPhone. Credentials and room scans are excluded.")
+            Toggle("Encrypted backup",isOn:$secure)
+            if secure {
+                SecureField("Backup passphrase",text:$pass)
+                SecureField("Repeat for export only",text:$repeatPass)
+                Text("Keep this passphrase separately. There is no recovery if you forget it. Enter only the first field to inspect a protected backup.")
+            } else { Text("Plain JSON can be read by anyone with the file.").foregroundStyle(.orange) }
             Button("Export local backup") {
-                do { document = BackupFile(try JSONEncoder().encode(store.db)); exporting = true }
-                catch { store.error = error.localizedDescription }
+                guard !secure || pass == repeatPass else { message = "Passphrases must match."; return }
+                busy = true
+                Task {
+                    defer { busy = false }
+                    do {
+                        document = BackupFile(try await Backup.export(store.db,passphrase:secure ? pass : nil))
+                        pass = ""; repeatPass = ""; exporting = true
+                    } catch { message = error.localizedDescription }
+                }
             }
             Button("Inspect PrePro backup") { importing = true }
             if !message.isEmpty { Text(message) }
-        }.navigationTitle("Backup")
+        }.navigationTitle("Backup").disabled(busy).overlay { if busy { ProgressView("Processing backup") } }
         .fileExporter(isPresented:$exporting,document:document,contentType:.json,defaultFilename:"PrePro-backup") { outcome in
             do { _ = try outcome.get(); message = "Export finished." } catch { message = error.localizedDescription }
         }
@@ -39,13 +56,20 @@ struct BackupSettings: View {
                 let url = try result.get()
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
-                guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max) <= 64*1024*1024 else { throw Issue("Backup too large.") }
-                var checked = try Library.decode(Data(contentsOf:url))
-                checked.settings.privateWidgets = true; checked.settings.privateNotices = true; checked.settings.spotlight = false
-                checked.settings.notices = [:]
-                for i in checked.items.indices { checked.items[i].alarm = false }
-                for i in checked.workspace.panels.indices { checked.workspace.panels[i].transform = [] }
-                candidate = checked; preview = true
+                guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max) <= 90*1024*1024 else { throw Issue("Backup too large.") }
+                let data = try Data(contentsOf:url)
+                busy = true
+                Task {
+                    defer { busy = false }
+                    do {
+                        var checked = try await Backup.inspect(data,passphrase:secure ? pass : nil)
+                        checked.settings.privateWidgets = true; checked.settings.privateNotices = true; checked.settings.spotlight = false
+                        checked.settings.notices = [:]
+                        for i in checked.items.indices { checked.items[i].alarm = false }
+                        for i in checked.workspace.panels.indices { checked.workspace.panels[i].transform = [] }
+                        pass = ""; repeatPass = ""; candidate = checked; preview = true
+                    } catch { message = error.localizedDescription }
+                }
             } catch { message = error.localizedDescription }
         }.confirmationDialog("Replace library with \(candidate?.items.count ?? 0) records and \(candidate?.workspace.panels.count ?? 0) panels?",isPresented:$preview,titleVisibility:.visible) {
             Button("Replace entire library",role:.destructive) {

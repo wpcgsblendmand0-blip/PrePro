@@ -70,7 +70,8 @@ struct Editor: View {
     @State private var startNow = true
     @State private var future = true
     @State private var savedBody: String?
-    @State private var dictate = false
+    @Environment(\.scenePhase) private var phase
+    @State private var autosave: Task<Void,Never>?
     private var existing: Record? { store.db.get(r.id) }
     private var projects: [Record] { store.db.active.filter { $0.kind == .project } }
     private var related: [Record] { store.db.active.filter { $0.project == r.project && $0.id != r.id } }
@@ -140,7 +141,9 @@ struct Editor: View {
             }
             .navigationTitle(r.kind.rawValue).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement:.cancellationAction) { Button(r.kind.writing && existing != nil ? "Close" : "Cancel") { dismiss() } }
+                ToolbarItem(placement:.cancellationAction) {
+                    Button(r.kind.writing && existing != nil ? "Close" : "Cancel") { if flushText() { dismiss() } }
+                }
                 ToolbarItem(placement:.confirmationAction) { Button("Save") {
                     if r.kind == .project && r.status == .done && (store.db.progress(r.id) ?? 1) < 1 { confirm = true }
                     else { commit() }
@@ -152,20 +155,29 @@ struct Editor: View {
             .alert("Couldn’t save",isPresented:Binding(get:{!message.isEmpty},set:{if !$0 { message = "" }})) { Button("OK") {} } message: { Text(message) }
         }
     }
+    @discardableResult private func flushText() -> Bool {
+        guard r.kind.writing, var current = existing, current.deleted == nil, current.body != r.body else { return true }
+        let first = savedBody == nil
+        if store.change({ db in
+            if first && !current.body.isEmpty { db.snapshot(current) }
+            current.body = r.body
+            try db.save(current,action:"Autosaved")
+        }) { savedBody = r.body; return true }
+        message = store.error ?? "Draft was not saved."
+        return false
+    }
     @ViewBuilder var writing: some View {
         Section("Text") {
             TextEditor(text:$r.body).frame(minHeight:210).accessibilityLabel("Draft")
-                .task(id:r.body) {
-                    guard let original = existing, original.body != r.body else { return }
-                    do { try await Task.sleep(for:.milliseconds(650)) } catch { return }
-                    guard var current = existing, current.deleted == nil else { return }
-                    let first = savedBody == nil
-                    if store.change({ db in
-                        if first && !current.body.isEmpty { db.snapshot(current) }
-                        current.body = r.body
-                        try db.save(current,action:"Autosaved")
-                    }) { savedBody = r.body }
+                .onChange(of:r.body) { _,_ in
+                    autosave?.cancel()
+                    autosave = Task { @MainActor in
+                        do { try await Task.sleep(for:.milliseconds(500)) } catch { return }
+                        flushText()
+                    }
                 }
+                .onChange(of:phase) { _,p in if p != .active { flushText() } }
+                .onDisappear { autosave?.cancel(); flushText() }
             let words = r.body.split(whereSeparator:\.isWhitespace).count
             Text("\(words) words · \(clockText(Double(words)*60/Double(store.prefs.wpm))) narration")
                 .font(.caption).foregroundStyle(.secondary)

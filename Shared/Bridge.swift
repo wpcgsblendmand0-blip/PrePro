@@ -15,8 +15,7 @@ struct Snapshot: Codable {
         guard let url = location else { throw Issue("App Group unavailable") }
         return try JSONDecoder().decode(Self.self,from:Data(contentsOf:url))
     }
-    static func write(_ library: Library, hidden: Bool) throws {
-        guard let url = location else { throw Issue("Enable App Groups in both targets.") }
+    static func prepare(_ library: Library, hidden: Bool) -> Snapshot {
         let records: [Record] = hidden ? [] : library.active.filter { r in
             [.project,.task,.child,.focus,.render,.scene,.story,.script,.milestone,.block].contains(r.kind)
         }.map { r in
@@ -25,7 +24,11 @@ struct Snapshot: Codable {
             copy.title = String(copy.title.prefix(96)); copy.dependencies = []
             return copy
         }
-        let data = try JSONEncoder().encode(Snapshot(records:records,hidden:hidden))
+        return Snapshot(records:records,hidden:hidden)
+    }
+    static func write(_ library: Library, hidden: Bool) throws {
+        guard let url = location else { throw Issue("Enable App Groups in both targets.") }
+        let data = try JSONEncoder().encode(prepare(library,hidden:hidden))
         try data.write(to:url,options:[.atomic,.completeFileProtection])
     }
 }

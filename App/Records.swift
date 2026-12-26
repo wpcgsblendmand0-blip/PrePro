@@ -55,6 +55,7 @@ struct RecordLink: View {
     let r: Record
     var body: some View {
         NavigationLink { Detail(id:r.id) } label: { RecordRow(r:r) }
+            .accessibilityIdentifier("item." + r.kind.rawValue)
             .contextMenu {
                 if r.deleted == nil && r.kind != .version {
                     Button(r.pinned ? "Unpin" : "Pin",systemImage:"pin") { var copy = r; copy.pinned.toggle(); _ = store.save(copy) }
@@ -169,6 +170,12 @@ struct Detail: View {
         }.sheet(item:$editor) { Editor(r:$0) }
     }
     @ViewBuilder func project(_ r: Record) -> some View {
+        let jobs = store.db.active.filter { $0.project == id && $0.kind == .render }
+        if !jobs.isEmpty {
+            Section("Render history and estimates") {
+                ForEach(jobs.sorted(by:{ $0.updated > $1.updated })) { RecordLink(r:$0) }
+            }
+        }
         Section("Production") {
             ForEach(Kind.allCases.filter { ![.project,.version,.template].contains($0) }) { kind in
                 NavigationLink { Records(kind:kind,project:id) } label: {
