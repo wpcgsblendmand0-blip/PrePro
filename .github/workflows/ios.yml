@@ -1,5 +1,11 @@
 name: iOS verification
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      core_only:
+        description: Run domain tests only
+        default: false
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -10,7 +16,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash Tools/ci.sh
+      - run: swift test
+      - if: ${{ !inputs.core_only }}
+        run: bash Tools/ci.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
