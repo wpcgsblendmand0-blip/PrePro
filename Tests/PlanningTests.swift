@@ -1,0 +1,51 @@
+import XCTest
+@testable import PrePro
+
+final class PlanningTests: XCTestCase {
+    func testCalendar() throws {
+        var rule = RecurrenceRule(unit:.daily,zone:"America/Los_Angeles")
+        let spring = rule.calendar.date(from:.init(year:2026,month:3,day:7,hour:10))!
+        XCTAssertEqual(rule.next(after:spring),spring+23*3600)
+        rule.unit = .monthly
+        let jan = rule.calendar.date(from:.init(year:2028,month:1,day:31,hour:10))!
+        rule.anchor = jan
+        let feb = try XCTUnwrap(rule.next(after:jan))
+        XCTAssertEqual(rule.calendar.component(.day,from:feb),29)
+        rule.index += 1
+        XCTAssertEqual(rule.calendar.component(.day,from:try XCTUnwrap(rule.next(after:feb))),31)
+        var db = Library(), r = Record(.task,"Recurring")
+        r.due = spring; r.rule.unit = .weekly; r.status = .done
+        try db.save(r); try db.save(r)
+        XCTAssertEqual(db.items.count,2)
+    }
+    func testRetention() throws {
+        let cal = Calendar(identifier:.gregorian)
+        let leap = cal.date(from:.init(year:2024,month:2,day:29))!
+        let cutoff = cal.date(from:.init(year:2029,month:2,day:28))!
+        var db = Library()
+        let a = Record(.task,"Keep"), b = Record(.note,"Expire")
+        try db.save(a,now:leap); try db.save(b,now:leap)
+        db.trash(b.id,now:leap)
+        try db.reconcile(now:cutoff-1)
+        XCTAssertEqual(db.items.count,2)
+        try db.reconcile(now:cutoff)
+        XCTAssertEqual(db.items.map(\.id),[a.id])
+    }
+    func testQueueAndOverlaps() throws {
+        var db = Library()
+        let t = Date()
+        for i in 1...80 {
+            var r = Record(.task,"Work \(i)")
+            r.start = t; r.end = t+300; r.due = t+Double(i)*60
+            try db.save(r)
+        }
+        XCTAssertEqual(db.conflicts(db.active).count,80)
+        XCTAssertTrue(db.reminders(at:t).isEmpty)
+        db.settings.notices["task"] = NoticeRule(enabled:true)
+        XCTAssertEqual(db.reminders(at:t).count,48)
+        XCTAssertEqual(Set(db.reminders(at:t).map(\.key)).count,48)
+        XCTAssertEqual(try frames(1.1,24),27)
+        XCTAssertNil(safeURL("file:///etc/hosts"))
+        XCTAssertNil(safeURL("https://name:password@example.org"))
+    }
+}

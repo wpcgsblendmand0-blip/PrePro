@@ -10,3 +10,4 @@ PASS requires observed behavior or a specific checked artifact. Each group inclu
 |B|Editors, Studio versioning, filters, contextual and bulk actions|App/Editor.swift and Records.swift|NOT TESTED|
 |C|Inclusive and stepped ranges, examples, paused clock, estimate revision and confirmation|Docs/Core.log testRange and testClockAndRevision|PASS|
 |F|15 distinct panel types survive round trip and 16th rejected|Docs/Core.log testPanels|PASS|
+|C|Dashboard, Planner, conflict lists and bounded alert planning|PlanningTests and App/Dashboard.swift|NOT TESTED|
