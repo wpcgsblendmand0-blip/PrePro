@@ -60,7 +60,7 @@ extension Library {
         for i in 0..<7 {
             let day = cal.date(byAdding:.day,value:i,to:now)!
             add(.morning,nil,scheduled(.morning,day),"Plan your day")
-            add(.evening,nil,scheduled(.evening,day),"Review todayâ€™s work")
+            add(.evening,nil,scheduled(.evening,day),"Review today’s work")
             if cal.component(.weekday,from:day) == 1 { add(.weekly,nil,scheduled(.weekly,day),"Weekly review") }
         }
         for r in items {

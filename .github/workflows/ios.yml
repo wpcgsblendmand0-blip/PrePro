@@ -18,7 +18,11 @@ jobs:
           persist-credentials: false
       - run: swift test
       - if: ${{ !inputs.core_only }}
-        run: bash Tools/ci.sh
+        run: bash Tools/ci.sh simulator
+      - if: ${{ !inputs.core_only }}
+        run: bash Tools/ci.sh device
+      - if: ${{ !inputs.core_only }}
+        run: bash Tools/ci.sh test
       - uses: actions/upload-artifact@v4
         if: always()
         with:

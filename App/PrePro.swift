@@ -1,6 +1,24 @@
 import SwiftUI
 import CoreSpotlight
 
+@MainActor private enum AppPrivacy {
+    private static let shieldTag = 8_526_913
+    static func cover(_ covered: Bool) {
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows where window.isKeyWindow || window.viewWithTag(shieldTag) != nil {
+                if !covered { window.viewWithTag(shieldTag)?.removeFromSuperview(); continue }
+                guard window.viewWithTag(shieldTag) == nil else { continue }
+                let shield = UIView(frame:window.bounds)
+                shield.tag = shieldTag
+                shield.autoresizingMask = [.flexibleHeight,.flexibleWidth]
+                shield.backgroundColor = .systemBackground
+                shield.accessibilityViewIsModal = true
+                window.addSubview(shield)
+            }
+        }
+    }
+}
+
 @main struct PreProApp: App {
     @State private var store = Store.shared
     init() { Responses.shared.register() }
@@ -25,7 +43,7 @@ struct Root: View {
             else {
                 Shell()
                     .fontWeight(store.prefs.bold ? .semibold : nil)
-                    .simultaneousGesture(DragGesture(minimumDistance:0).onChanged { _ in store.lastTouch = .now })
+                    .simultaneousGesture(TapGesture().onEnded { _ in store.lastTouch = .now })
                     .sheet(item:$state.editing) { Editor(r:$0) }
                     .sheet(isPresented:Binding(get:{ store.opened != nil },set:{ if !$0 { store.opened = nil } })) {
                         NavigationStack { if let id = store.opened { Detail(id:id) } }
@@ -50,6 +68,7 @@ struct Root: View {
                 else if store.db.active.contains(where:{ $0.kind.timer && $0.status == .running && $0.left(.now) <= 0 }) { store.reconcile() }
             }
         }
+        .onChange(of:phase) { _,p in AppPrivacy.cover(p != .active) }
         .onChange(of:store.locked) { _,locked in if !locked { route() } }
         .onOpenURL { url in store.pending = url; route() }
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
@@ -84,7 +103,7 @@ struct Shell: View {
                         case .ar: SpatialView()
                         case .settings: SettingsView()
                         }
-                    }.opacity(p == store.page ? 1 : 0).allowsHitTesting(p == store.page).accessibilityHidden(p != store.page)
+                    }.zIndex(p == store.page ? 1 : 0).opacity(p == store.page ? 1 : 0).allowsHitTesting(p == store.page).accessibilityHidden(p != store.page)
                 }
             }
         }.safeAreaInset(edge:.bottom,spacing:0) {

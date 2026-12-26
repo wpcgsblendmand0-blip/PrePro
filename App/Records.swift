@@ -243,7 +243,6 @@ struct Records: View {
     @State private var selected = Set<UUID>()
     @State private var selecting = false
     @State private var bulk = false
-    @State private var editor: Record?
     var rows: [Record] {
         let data = card.map { store.db.rows(for:$0,project:project) } ?? store.db.items
         let filtered = data.filter { r in
@@ -325,10 +324,9 @@ struct Records: View {
                 Button(selecting ? "Finish selection" : "Select") { selecting.toggle(); selected = [] }
             } }
             if let kind, kind != .version && scope != .deleted {
-                ToolbarItem { Button("New \(kind.rawValue)",systemImage:"plus") { editor = store.draft(kind,project:project) }.accessibilityIdentifier("newRecord") }
+                ToolbarItem { Button("New \(kind.rawValue)",systemImage:"plus") { store.editing = store.draft(kind,project:project) }.accessibilityIdentifier("newRecord") }
             }
         }
-        .sheet(item:$editor) { Editor(r:$0) }
         .confirmationDialog("Apply to \(selected.count) items?",isPresented:$bulk,titleVisibility:.visible) {
             if scope == .deleted { Button("Restore") { perform("Restore") } }
             else {

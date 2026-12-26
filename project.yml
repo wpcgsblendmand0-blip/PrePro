@@ -22,6 +22,7 @@ targets:
     sources: [App, Core, Shared]
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: $(PREPRO_ID)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Mark1 Mark2 Mark3 Mark4 Mark5 Mark6 Mark7 Mark8 Mark9 Mark10 Mark11 Mark12 Mark13 Mark14 Mark15"
@@ -37,6 +38,7 @@ targets:
     sources: [Widgets, Shared, Core]
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: $(PREPRO_ID).widgets
         SKIP_INSTALL: YES
         CODE_SIGN_ENTITLEMENTS: Config/Group.entitlements
@@ -51,6 +53,7 @@ targets:
       - target: PrePro
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: $(PREPRO_ID).tests
   PreProUITests:
     type: bundle.ui-testing
@@ -60,6 +63,7 @@ targets:
       - target: PrePro
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: $(PREPRO_ID).uitests
         TEST_TARGET_NAME: PrePro
 schemes:

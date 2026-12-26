@@ -10,7 +10,7 @@ final class WorkflowTests: XCTestCase {
         let add = app.buttons["newRecord"]
         XCTAssertTrue(add.waitForExistence(timeout:5)); add.tap()
         let title = app.textFields["title"]
-        XCTAssertTrue(title.waitForExistence(timeout:5))
+        guard title.waitForExistence(timeout:8) else { XCTFail(app.debugDescription); return }
         title.tap(); title.typeText("First film")
         app.buttons["save"].tap()
         XCTAssertTrue(app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS 'First film'")).firstMatch.waitForExistence(timeout:6))

@@ -218,7 +218,7 @@ struct Editor: View {
                 if r.rule.unit != .none {
                     Stepper("Interval · \(r.rule.interval)",value:$r.rule.interval,in:1...365)
                     OptionalDate("Until",$r.rule.until)
-                    if existing?.rule.unit != .none && existing != nil { Toggle("Apply edits to future work",isOn:$future) }
+                    if existing?.rule.unit != RepeatUnit.none && existing != nil { Toggle("Apply edits to future work",isOn:$future) }
                     Text("Complete or skip to advance one occurrence. Missed work stays pending.").font(.caption)
                 }
             }
