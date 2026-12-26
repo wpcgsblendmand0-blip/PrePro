@@ -31,7 +31,20 @@ struct Library: Codable, Equatable {
               (1...5).contains(settings.years), (1...15).contains(settings.panelLimit),
               (40...400).contains(settings.wpm), panels.count <= settings.panelLimit,
               Set(panels.map(\.id)).count == panels.count else { throw Issue("Unsupported version, duplicate IDs or invalid preferences.") }
+        guard (0...23).contains(settings.workStart), (1...24).contains(settings.workEnd),
+              settings.workStart < settings.workEnd, (1...60).contains(settings.timeout),
+              (1...365).contains(settings.recurrence), (0...1).contains(settings.quality),
+              (1...240).contains(settings.fps), (0.25...3600).contains(settings.seconds), (0...500).contains(settings.buffer),
+              visits.count <= 100, visits.allSatisfy({ safeURL($0) != nil }),
+              settings.notices.values.allSatisfy({ (0...23).contains($0.hour) && (5...1440).contains($0.snooze) && (0...1440).contains($0.repeatMinutes) }) else {
+            throw Issue("Invalid schedule, rates, history or alert settings.")
+        }
         let lookup = Dictionary(uniqueKeysWithValues:items.map { ($0.id,$0) })
+        if let id = settings.filter, lookup[id]?.kind != .project { throw Issue("Unknown dashboard filter.") }
+        for event in events {
+            guard lookup[event.record] != nil else { throw Issue("Orphan activity entry.") }
+            if let plan = event.plan { _ = try plan.estimate() }
+        }
         for p in panels {
             guard (p.transform.isEmpty || p.transform.count == 16), p.transform.allSatisfy({ $0.isFinite && abs($0) < 10000 }),
                   (0.35...3.0).contains(p.scale), p.project == nil || lookup[p.project!]?.kind == .project,
@@ -40,10 +53,17 @@ struct Library: Codable, Equatable {
         for r in items {
             guard !r.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, r.kind.states.contains(r.status),
                   r.minutes > 0, r.minutes <= 525600, r.fps > 0, r.fps <= 10000,
-                  r.duration >= 0, (0...3).contains(r.priority), (0...14).contains(r.color),
+                  (0...1e12).contains(r.duration), (0...3).contains(r.priority), (0...14).contains(r.color),
+                  (0...1440).contains(r.followUp), (1...10000).contains(r.order), (0...100000).contains(r.rule.index),
+                  (r.deleted == nil) == (r.deletedBy == nil),
+                  r.deletedBy == nil || lookup[r.deletedBy!]?.deleted != nil,
+                  r.status.closed == (r.closedAt != nil),
+                  (r.status == .running) == (r.watch.since != nil),
                   r.kind != .link || safeURL(r.url) != nil, r.watch.bank >= 0, r.watch.baseline >= 0,
                   r.rule.unit == .none || (r.due != nil && (1...365).contains(r.rule.interval)),
                   r.kind != .project || r.project == nil else { throw Issue("Check the title, status, duration, dates and HTTPS address.") }
+            let dates = [r.created,r.updated,r.start,r.due,r.end,r.closedAt,r.deleted,r.reminder,r.rule.anchor,r.rule.until,r.watch.since].compactMap { $0 }
+            guard dates.allSatisfy({ $0 >= .distantPast && $0 <= .distantFuture }) else { throw Issue("Date out of range.") }
             if let start = r.start, (r.end ?? .distantFuture) < start || (r.due ?? .distantFuture) < start {
                 throw Issue("An end or deadline cannot precede its start.")
             }
@@ -117,7 +137,7 @@ struct Library: Codable, Equatable {
             if items[i].status == .running { items[i].watch.pause(now); items[i].status = .paused }
         }
         if settings.filter == id { settings.filter = nil }
-        events.append(.init(record:id,project:get(id)?.project,date:now,description:"Deleted"))
+        if get(id) != nil { events.append(.init(record:id,project:get(id)?.project,date:now,description:"Deleted")) }
     }
     mutating func restore(_ id: UUID) {
         guard let root = get(id)?.deletedBy else { return }

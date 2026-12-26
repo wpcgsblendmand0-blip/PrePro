@@ -75,9 +75,23 @@ struct TileView: View {
         .widgetURL(URL(string:tile == .quick ? "prepro://capture" : data.first.map { "prepro://item/"+$0.id.uuidString } ?? "prepro://home"))
     }
 }
-struct PreProWidget: Widget {
-    let type: Tile
-    init(_ type: Tile) { self.type = type }
+protocol TileWidget: Widget { var type: Tile { get } }
+struct DashboardTile: TileWidget { let type = Tile.dashboard }
+struct ChecklistTile: TileWidget { let type = Tile.checklist }
+struct NextTile: TileWidget { let type = Tile.next }
+struct ProjectTile: TileWidget { let type = Tile.project }
+struct ProgressTile: TileWidget { let type = Tile.progress }
+struct SoonTile: TileWidget { let type = Tile.soon }
+struct DeadlineTile: TileWidget { let type = Tile.deadline }
+struct CalendarTile: TileWidget { let type = Tile.calendar }
+struct StoryTile: TileWidget { let type = Tile.story }
+struct SceneTile: TileWidget { let type = Tile.scene }
+struct RenderTile: TileWidget { let type = Tile.render }
+struct PendingTile: TileWidget { let type = Tile.pending }
+struct FocusTile: TileWidget { let type = Tile.focus }
+struct QuickTile: TileWidget { let type = Tile.quick }
+struct WeekTile: TileWidget { let type = Tile.week }
+extension TileWidget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind:"PrePro."+type.rawValue.replacingOccurrences(of:" ",with:""),intent:WidgetFilter.self,provider:Provider()) { entry in
             TileView(tile:type,entry:entry)
@@ -105,31 +119,31 @@ struct SessionWidget: Widget {
 }
 @main struct PreProBundle: WidgetBundle {
     @WidgetBundleBuilder var body: some Widget {
-        PreProWidget(.dashboard)
-        PreProWidget(.checklist)
-        PreProWidget(.next)
-        PreProWidget(.project)
-        PreProWidget(.progress)
+        DashboardTile()
+        ChecklistTile()
+        NextTile()
+        ProjectTile()
+        ProgressTile()
         MoreTiles().body
     }
 }
 struct MoreTiles: WidgetBundle {
     @WidgetBundleBuilder var body: some Widget {
-        PreProWidget(.soon)
-        PreProWidget(.deadline)
-        PreProWidget(.calendar)
-        PreProWidget(.story)
-        PreProWidget(.scene)
+        SoonTile()
+        DeadlineTile()
+        CalendarTile()
+        StoryTile()
+        SceneTile()
         LastTiles().body
     }
 }
 struct LastTiles: WidgetBundle {
     @WidgetBundleBuilder var body: some Widget {
-        PreProWidget(.render)
-        PreProWidget(.pending)
-        PreProWidget(.focus)
-        PreProWidget(.quick)
-        PreProWidget(.week)
+        RenderTile()
+        PendingTile()
+        FocusTile()
+        QuickTile()
+        WeekTile()
         SessionWidget()
     }
 }
