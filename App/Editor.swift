@@ -65,7 +65,10 @@ struct Editor: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.undoManager) var undo
     @State var r: Record
-    @State private var message = "", confirm = false, startNow = true, future = true
+    @State private var message = ""
+    @State private var confirm = false
+    @State private var startNow = true
+    @State private var future = true
     @State private var savedBody: String?
     @State private var dictate = false
     private var existing: Record? { store.db.get(r.id) }

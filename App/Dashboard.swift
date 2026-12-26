@@ -129,7 +129,8 @@ struct Analytics: View {
 }
 struct Planner: View {
     @Environment(Store.self) var store
-    @State private var date = Date(), span = 0
+    @State private var date = Date()
+    @State private var span = 0
     @State private var editor: Record?
     let spans = ["Day","Week","Month","Year","Agenda"]
     var body: some View {
@@ -193,7 +194,9 @@ struct Studio: View {
 }
 struct Calculator: View {
     @Environment(Store.self) var store
-    @State var seconds = 60.0, fps = 24.0, rate = 15.0
+    @State var seconds = 60.0
+    @State var fps = 24.0
+    @State var rate = 15.0
     var body: some View {
         Form {
             NumberField("Seconds",$seconds)

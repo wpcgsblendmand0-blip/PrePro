@@ -35,9 +35,15 @@ struct SpatialView: View {
     @Environment(\.scenePhase) var phase
     @State private var permission = AVCaptureDevice.authorizationStatus(for:.video)
     @State private var status = "Move slowly to find a surface."
-    @State private var selected: UUID?, focus: Panel?
-    @State private var adding = false, listing = false, reset = false, close = false, rebase = false
-    @State private var session = UUID(), save = 0
+    @State private var selected: UUID?
+    @State private var focus: Panel?
+    @State private var adding = false
+    @State private var listing = false
+    @State private var reset = false
+    @State private var close = false
+    @State private var rebase = false
+    @State private var session = UUID()
+    @State private var save = 0
     @Environment(\.openURL) var open
     var panels: [Panel] { store.db.workspace.panels }
     var chosen: Panel? { panels.first { $0.id == selected } }
@@ -136,7 +142,10 @@ struct SpatialView: View {
 }
 struct PanelBuilder: View {
     @Environment(\.dismiss) var dismiss
-    @State private var kind = PanelType.projects, project: UUID?, address = "", message = ""
+    @State private var kind = PanelType.projects
+    @State private var project: UUID?
+    @State private var address = ""
+    @State private var message = ""
     let add: (Panel) -> Void
     var body: some View {
         NavigationStack {

@@ -14,7 +14,9 @@ struct BackupFile: FileDocument {
 }
 struct BackupSettings: View {
     @Environment(Store.self) var store
-    @State private var exporting = false, importing = false, preview = false
+    @State private var exporting = false
+    @State private var importing = false
+    @State private var preview = false
     @State private var candidate: Library?
     @State private var document: BackupFile?
     @State private var message = ""
@@ -55,7 +57,8 @@ struct BackupSettings: View {
 }
 struct HistorySettings: View {
     @Environment(Store.self) var store
-    @State private var years = 5, confirm = false
+    @State private var years = 5
+    @State private var confirm = false
     var body: some View {
         Form {
             NavigationLink("History") { Records(scope:.history) }
@@ -77,7 +80,9 @@ struct HistorySettings: View {
 }
 struct SettingsView: View {
     @Environment(Store.self) var store
-    @State private var erase = false, reset = false, history = false
+    @State private var erase = false
+    @State private var reset = false
+    @State private var history = false
     @Environment(\.openURL) var open
     var body: some View {
         Form {

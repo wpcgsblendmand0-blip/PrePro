@@ -13,8 +13,12 @@ import Network
 }
 @MainActor final class WebSession: NSObject, ObservableObject, WKNavigationDelegate {
     let view: WKWebView
-    @Published var address = "", message = "", loading = false, offline = false
-    @Published var canBack = false, canForward = false
+    @Published var address = ""
+    @Published var message = ""
+    @Published var loading = false
+    @Published var offline = false
+    @Published var canBack = false
+    @Published var canForward = false
     let network = NWPathMonitor()
     var changed: ((URL) -> Void)?
     override init() {
@@ -80,7 +84,9 @@ struct Browser: View {
     @Environment(Store.self) var store
     @Environment(\.scenePhase) var phase
     @StateObject private var session = WebSession()
-    @State private var safari = false, started = false, muted = true
+    @State private var safari = false
+    @State private var started = false
+    @State private var muted = true
     @State private var bookmark: Record?
     var body: some View {
         VStack(spacing:6) {

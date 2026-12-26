@@ -98,7 +98,8 @@ struct Detail: View {
     @Environment(\.dismiss) var dismiss
     let id: UUID
     @State private var editor: Record?
-    @State private var destructive = "", duplicate = false
+    @State private var destructive = ""
+    @State private var duplicate = false
     var body: some View {
         Group {
             if let r = store.db.get(id) {
@@ -232,9 +233,16 @@ struct Records: View {
     var card: Card?
     var title: String?
     @State var scope = Scope.all
-    @State private var search = "", category = "", order = "Recent", layout = "List"
-    @State private var priority = -1, status: Status?, date: Date?
-    @State private var selected = Set<UUID>(), selecting = false, bulk = false
+    @State private var search = ""
+    @State private var category = ""
+    @State private var order = "Recent"
+    @State private var layout = "List"
+    @State private var priority = -1
+    @State private var status: Status?
+    @State private var date: Date?
+    @State private var selected = Set<UUID>()
+    @State private var selecting = false
+    @State private var bulk = false
     @State private var editor: Record?
     var rows: [Record] {
         let data = card.map { store.db.rows(for:$0,project:project) } ?? store.db.items

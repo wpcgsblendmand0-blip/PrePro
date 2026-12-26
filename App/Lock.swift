@@ -34,8 +34,13 @@ struct LockView: View {
 }
 struct SecuritySettings: View {
     @Environment(Store.self) var store
-    @State private var old = "", pin = "", again = "", message = ""
-    @State private var face = false, busy = false, confirm = false
+    @State private var old = ""
+    @State private var pin = ""
+    @State private var again = ""
+    @State private var message = ""
+    @State private var face = false
+    @State private var busy = false
+    @State private var confirm = false
     var body: some View {
         Form {
             Section("App lock") {

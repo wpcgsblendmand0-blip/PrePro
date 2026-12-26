@@ -5,7 +5,9 @@ import Speech
 import AVFoundation
 
 @MainActor final class Dictation: ObservableObject {
-    @Published var transcript = "", message = "", listening = false
+    @Published var transcript = ""
+    @Published var message = ""
+    @Published var listening = false
     let engine = AVAudioEngine()
     let voice = AVSpeechSynthesizer()
     private var task: SFSpeechRecognitionTask?
@@ -70,9 +72,13 @@ struct AssistantView: View {
     @Environment(Store.self) var store
     @Environment(\.scenePhase) var phase
     @StateObject private var speech = Dictation()
-    @State private var project: UUID?, action = Assistance.brief
-    @State private var matches = [UUID](), result = "", confirm = false
-    @State private var candidate: Record?, draft: Record?
+    @State private var project: UUID?
+    @State private var action = Assistance.brief
+    @State private var matches = [UUID]()
+    @State private var result = ""
+    @State private var confirm = false
+    @State private var candidate: Record?
+    @State private var draft: Record?
     @State private var reasoning: Task<Void,Never>?
     var body: some View {
         Form {
