@@ -11,3 +11,5 @@ PASS requires observed behavior or a specific checked artifact. Each group inclu
 |C|Inclusive and stepped ranges, examples, paused clock, estimate revision and confirmation|Docs/Core.log testRange and testClockAndRevision|PASS|
 |F|15 distinct panel types survive round trip and 16th rejected|Docs/Core.log testPanels|PASS|
 |C|Dashboard, Planner, conflict lists and bounded alert planning|PlanningTests and App/Dashboard.swift|NOT TESTED|
+|C|Recurrence DST and month boundary, conflicts, reminders capped at 48, leap day expiry|Docs/Planning.log|PASS|
+|D|Themes, original icons, widgets, App Intents, Live Activity views|Artwork, Shared and Widgets|NOT TESTED|

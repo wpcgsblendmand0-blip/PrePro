@@ -4,28 +4,28 @@ extension Library {
     func rows(for card: Card, project: UUID?, now: Date = .now, calendar: Calendar = .current) -> [Record] {
         let data = scoped(project)
         let today: (Date?) -> Bool = { d in d.map { calendar.isDate($0,inSameDayAs:now) } ?? false }
-        let open = data.filter { !$0.status.closed }
-        let tasks = open.filter { $0.kind.taskLike }
+        let unfinished = data.filter { !$0.status.closed }
+        let tasks = unfinished.filter { $0.kind.taskLike }
         switch card {
         case .brief: return tasks.filter { today($0.due ?? $0.start) || $0.overdue(now) }.sorted { $0.priority > $1.priority }
-        case .projects,.health: return open.filter { $0.kind == .project && [.active,.production,.ready].contains($0.status) }
-        case .soon: return open.filter { $0.status == .soon || ($0.start ?? .distantPast) > now }.sorted { ($0.start ?? now) < ($1.start ?? now) }
-        case .renders: return open.filter { $0.kind == .render }
+        case .projects,.health: return unfinished.filter { $0.kind == .project && [.active,.production,.ready].contains($0.status) }
+        case .soon: return unfinished.filter { $0.status == .soon || ($0.start ?? .distantPast) > now }.sorted { ($0.start ?? now) < ($1.start ?? now) }
+        case .renders: return unfinished.filter { $0.kind == .render }
         case .today: return tasks.filter { today($0.due) || today($0.start) }
         case .completed: return data.filter { $0.status == .done && today($0.closedAt) }
         case .overdue: return tasks.filter { $0.overdue(now) }
-        case .deadlines: return open.filter { $0.due != nil }.sorted { $0.due! < $1.due! }
-        case .milestones: return open.filter { $0.kind == .milestone }
+        case .deadlines: return unfinished.filter { $0.due != nil }.sorted { $0.due! < $1.due! }
+        case .milestones: return unfinished.filter { $0.kind == .milestone }
         case .stories: return data.filter { $0.kind == .story || $0.kind == .script }
         case .week,.year:
             return data.filter { calendar.isDate($0.updated,equalTo:now,toGranularity:card == .week ? .weekOfYear : .year) }
         case .activity: return data.sorted { $0.updated > $1.updated }
         case .suggestions:
-            let overlaps = Set(conflicts(open).map(\.id))
-            return open.filter { overlaps.contains($0.id) || $0.overdue(now) || $0.status == .hold || ($0.kind == .project && $0.updated < now-604800) }
+            let overlaps = Set(conflicts(unfinished).map(\.id))
+            return unfinished.filter { overlaps.contains($0.id) || $0.overdue(now) || $0.status == .hold || ($0.kind == .project && $0.updated < now-604800) }
         case .quick: return []
-        case .focus: return open.filter { $0.kind == .focus }
-        case .pending: return open.filter { $0.status == .confirm || ($0.kind.taskLike && $0.overdue(now)) || ($0.eta ?? .distantFuture) <= now }
+        case .focus: return unfinished.filter { $0.kind == .focus }
+        case .pending: return unfinished.filter { $0.status == .confirm || ($0.kind.taskLike && $0.overdue(now)) || ($0.eta ?? .distantFuture) <= now }
         }
     }
 }
@@ -60,7 +60,7 @@ extension Library {
         for i in 0..<7 {
             let day = cal.date(byAdding:.day,value:i,to:now)!
             add(.morning,nil,scheduled(.morning,day),"Plan your day")
-            add(.evening,nil,scheduled(.evening,day),"Review today’s work")
+            add(.evening,nil,scheduled(.evening,day),"Review todayâ€™s work")
             if cal.component(.weekday,from:day) == 1 { add(.weekly,nil,scheduled(.weekly,day),"Weekly review") }
         }
         for r in items {

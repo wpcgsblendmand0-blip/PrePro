@@ -1,0 +1,11 @@
+﻿verify	Run swift test	2026-12-26T16:55:51.0280390Z Test Case '-[DomainTests.DomainTests testClockAndRevision]' passed (0.002 seconds).
+verify	Run swift test	2026-12-26T16:55:51.0281180Z Test Case '-[DomainTests.DomainTests testIntegrity]' passed (0.002 seconds).
+verify	Run swift test	2026-12-26T16:55:51.0281970Z Test Case '-[DomainTests.DomainTests testPanels]' passed (0.001 seconds).
+verify	Run swift test	2026-12-26T16:55:51.0282680Z Test Case '-[DomainTests.DomainTests testRange]' passed (0.000 seconds).
+verify	Run swift test	2026-12-26T16:55:51.0283440Z 	 Executed 4 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
+verify	Run swift test	2026-12-26T16:55:51.0284480Z Test Case '-[DomainTests.PlanningTests testCalendar]' passed (0.000 seconds).
+verify	Run swift test	2026-12-26T16:55:51.0286160Z Test Case '-[DomainTests.PlanningTests testQueueAndOverlaps]' passed (0.011 seconds).
+verify	Run swift test	2026-12-26T16:55:51.0286910Z Test Case '-[DomainTests.PlanningTests testRetention]' passed (0.000 seconds).
+verify	Run swift test	2026-12-26T16:55:51.0287600Z 	 Executed 3 tests, with 0 failures (0 unexpected) in 0.012 (0.012) seconds
+verify	Run swift test	2026-12-26T16:55:51.0288330Z 	 Executed 7 tests, with 0 failures (0 unexpected) in 0.017 (0.017) seconds
+verify	Run swift test	2026-12-26T16:55:51.0288960Z 	 Executed 7 tests, with 0 failures (0 unexpected) in 0.017 (0.018) seconds
