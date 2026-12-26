@@ -1,5 +1,9 @@
 import XCTest
 final class WorkflowTests: XCTestCase {
+    private func tapWhenHittable(_ element: XCUIElement, in app: XCUIApplication) {
+        if !element.isHittable { app.swipeUp() }
+        element.tap()
+    }
     @MainActor func testDestinationsAndCreation() throws {
         let app = XCUIApplication()
         app.launch()
@@ -16,19 +20,19 @@ final class WorkflowTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS 'First film'")).firstMatch.waitForExistence(timeout:6))
         let project = app.descendants(matching:.any)["item.Project"].firstMatch
         guard project.waitForExistence(timeout:6) else { XCTFail(app.debugDescription); return }
-        project.tap()
+        tapWhenHittable(project, in: app)
         let render = app.buttons["render"]
         guard render.waitForExistence(timeout:6) else { XCTFail(app.debugDescription); return }
-        render.tap()
+        tapWhenHittable(render, in: app)
         guard title.waitForExistence(timeout:6) else { XCTFail(app.debugDescription); return }
         title.tap(); title.typeText("Opening shot"); app.buttons["save"].tap()
         let job = app.descendants(matching:.any)["item.Render"].firstMatch
         guard job.waitForExistence(timeout:6) else { XCTFail(app.debugDescription); return }
-        job.tap()
+        tapWhenHittable(job, in: app)
         for label in ["Pause","Resume","Confirm complete"] {
             let control = app.buttons[label].firstMatch
             guard control.waitForExistence(timeout:6) else { XCTFail(app.debugDescription); return }
-            control.tap()
+            tapWhenHittable(control, in: app)
         }
         XCTAssertTrue(app.buttons["Restart"].waitForExistence(timeout:5))
         app.buttons["tab.AR"].tap()
