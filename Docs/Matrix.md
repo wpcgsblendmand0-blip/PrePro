@@ -6,3 +6,7 @@ PASS requires observed behavior or a specific checked artifact. Each group inclu
 |---|---|---|---|
 |A|iPhone app, extension, unit and UI test declarations, portrait plist|Tools/check.py|PASS|
 |A|Local store, navigation, lock, launch|Awaiting Apple build|NOT TESTED|
+|B|Parent restore, task progress, cyclic prerequisites, invalid backup|Docs/Core.log testIntegrity|PASS|
+|B|Editors, Studio versioning, filters, contextual and bulk actions|App/Editor.swift and Records.swift|NOT TESTED|
+|C|Inclusive and stepped ranges, examples, paused clock, estimate revision and confirmation|Docs/Core.log testRange and testClockAndRevision|PASS|
+|F|15 distinct panel types survive round trip and 16th rejected|Docs/Core.log testPanels|PASS|

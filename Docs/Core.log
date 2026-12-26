@@ -1,0 +1,13 @@
+﻿verify	Set up job	2026-12-26T16:52:10.0729760Z macOS
+verify	Set up job	2026-12-26T16:52:10.0731490Z Image: macos-15-arm64
+verify	Set up job	2026-12-26T16:52:10.0732570Z Included Software: https://github.com/actions/runner-images/blob/macos-15-arm64/20261215.0602/images/macos/macos-15-arm64-Readme.md
+verify	Set up job	2026-12-26T16:52:10.0733590Z Image Release: https://github.com/actions/runner-images/releases/tag/macos-15-arm64%2F20261215.0602
+verify	Run swift test	2026-12-26T16:52:15.5234420Z [0/7] /Users/runner/work/PrePro/PrePro/.build/arm64-apple-macosx/debug/PreProPackageTests.derived/runner.swift
+verify	Run swift test	2026-12-26T16:52:27.4476360Z Test Case '-[DomainTests.DomainTests testClockAndRevision]' passed (0.002 seconds).
+verify	Run swift test	2026-12-26T16:52:27.4477140Z Test Case '-[DomainTests.DomainTests testIntegrity]' passed (0.002 seconds).
+verify	Run swift test	2026-12-26T16:52:27.4477940Z Test Case '-[DomainTests.DomainTests testPanels]' passed (0.001 seconds).
+verify	Run swift test	2026-12-26T16:52:27.4478630Z Test Case '-[DomainTests.DomainTests testRange]' passed (0.000 seconds).
+verify	Run swift test	2026-12-26T16:52:27.4479460Z 	 Executed 4 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
+verify	Run swift test	2026-12-26T16:52:27.4480290Z 	 Executed 4 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
+verify	Run swift test	2026-12-26T16:52:27.4481110Z 	 Executed 4 tests, with 0 failures (0 unexpected) in 0.005 (0.006) seconds
+verify	Run swift test	2026-12-26T16:52:27.4482520Z ↳ Target Platform: arm64e-apple-macos14.0
