@@ -89,20 +89,22 @@ struct Shell: View {
     @Environment(Store.self) var store
     @Environment(\.accessibilityReduceTransparency) var opaque
     @State private var visited: Set<Page> = [.home]
-    @State private var routes = [Page:NavigationPath]()
+    @State private var generation = [Page:Int]()
     var body: some View {
         ZStack {
             ForEach(Page.allCases,id:\.self) { p in
                 if visited.contains(p) || p == store.page {
-                    NavigationStack(path:Binding(get:{ routes[p] ?? NavigationPath() },set:{ routes[p] = $0 })) {
-                        switch p {
-                        case .home: Home()
-                        case .projects: Records(kind:.project)
-                        case .studio: Studio()
-                        case .planner: Planner()
-                        case .ar: SpatialView()
-                        case .settings: SettingsView()
-                        }
+                    NavigationStack {
+                        Group {
+                            switch p {
+                            case .home: Home()
+                            case .projects: Records(kind:.project)
+                            case .studio: Studio()
+                            case .planner: Planner()
+                            case .ar: SpatialView()
+                            case .settings: SettingsView()
+                            }
+                        }.background(StackPop(token:p == store.page ? generation[p, default:0] : -1))
                     }.zIndex(p == store.page ? 1 : 0).opacity(p == store.page ? 1 : 0).allowsHitTesting(p == store.page).accessibilityHidden(p != store.page)
                 }
             }
@@ -111,7 +113,7 @@ struct Shell: View {
                 HStack(spacing:0) {
                     ForEach(Page.allCases,id:\.self) { p in
                         Button {
-                            if p == store.page { routes[p] = NavigationPath() }
+                            if p == store.page { generation[p, default:0] += 1 }
                             store.page = p
                         } label: {
                             VStack(spacing:3) {
@@ -132,5 +134,23 @@ struct Shell: View {
         }
         .onChange(of:store.page) { _,page in visited.insert(page); UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil) }
         .sensoryFeedback(.selection,trigger:store.page)
+    }
+}
+private struct StackPop: UIViewControllerRepresentable {
+    var token: Int
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ vc: Controller, context: Context) {
+        guard token >= 0, vc.applied != token else { return }
+        let first = vc.applied == nil
+        vc.applied = token
+        if !first { vc.navigationController?.popToRootViewController(animated:false) }
+    }
+    final class Controller: UIViewController {
+        var applied: Int?
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+        }
     }
 }
