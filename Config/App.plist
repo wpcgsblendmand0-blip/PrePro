@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>PrePro</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PREPRO_ID)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>prepro</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Ring for events you explicitly mark as alarms.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Place planning panels in your room using AR.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock your local PrePro workspace.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dictate text while you use the microphone control.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Transcribe your commands and stories on this device.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>PreProGroup</key>
+	<string>group.$(PREPRO_ID)</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>

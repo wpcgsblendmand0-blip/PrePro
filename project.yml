@@ -1,0 +1,77 @@
+name: PrePro
+options:
+  deploymentTarget:
+    iOS: '26.0'
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: '26.0'
+    TARGETED_DEVICE_FAMILY: '1'
+    SUPPORTS_MACCATALYST: NO
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 1
+    PREPRO_ID: com.groviasta.prepro
+    SWIFT_EMIT_LOC_STRINGS: YES
+targets:
+  PrePro:
+    platform: iOS
+    type: application
+    sources: [App, Core, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREPRO_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Mark1 Mark2 Mark3 Mark4 Mark5 Mark6 Mark7 Mark8 Mark9 Mark10 Mark11 Mark12 Mark13 Mark14 Mark15"
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+        CODE_SIGN_ENTITLEMENTS: Config/Group.entitlements
+        INFOPLIST_FILE: Config/App.plist
+    dependencies:
+      - target: PreProWidgets
+        embed: true
+  PreProWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared, Core]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREPRO_ID).widgets
+        SKIP_INSTALL: YES
+        CODE_SIGN_ENTITLEMENTS: Config/Group.entitlements
+        INFOPLIST_FILE: Config/Widget.plist
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PREPRO_WIDGET
+  PreProTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: PrePro
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREPRO_ID).tests
+  PreProUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: PrePro
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREPRO_ID).uitests
+        TEST_TARGET_NAME: PrePro
+schemes:
+  PrePro:
+    build:
+      targets:
+        PrePro: all
+        PreProWidgets: all
+    test:
+      targets: [PreProTests, PreProUITests]
+      gatherCoverageData: true
+    run:
+      config: Debug
+    archive:
+      config: Release

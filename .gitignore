@@ -1,0 +1,15 @@
+.checks/
+.build/
+.swiftpm/
+*.xcodeproj/
+DerivedData/
+__pycache__/
+Build/
+*.xcuserstate
+*.ipa
+*.p12
+*.mobileprovision
+*.xcarchive/
+*.xcresult/
+.DS_Store
+.env
