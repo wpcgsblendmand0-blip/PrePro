@@ -1,8 +1,14 @@
 import XCTest
 final class WorkflowTests: XCTestCase {
-    private func hittable(_ id: String, in app: XCUIApplication) -> XCUIElement? {
-        app.buttons.matching(identifier: id).allElementsBoundByIndex.first(where: \.isHittable)
-            ?? app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex.first(where: \.isHittable)
+    private func tapTopmost(_ id: String, in app: XCUIApplication) -> Bool {
+        let query = app.buttons.matching(identifier: id)
+        guard query.firstMatch.waitForExistence(timeout: 6),
+              let target = query.allElementsBoundByIndex.filter({ !$0.frame.isEmpty }).min(by: { $0.frame.minY < $1.frame.minY }) else {
+            return false
+        }
+        if target.isHittable { target.tap() }
+        else { target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        return true
     }
     @MainActor func testDestinationsAndCreation() throws {
         let app = XCUIApplication()
@@ -18,17 +24,13 @@ final class WorkflowTests: XCTestCase {
         title.tap(); title.typeText("First film")
         app.buttons["save"].tap()
         XCTAssertTrue(app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS 'First film'")).firstMatch.waitForExistence(timeout:6))
-        guard app.buttons["item.Project"].firstMatch.waitForExistence(timeout:6),
-              let project = hittable("item.Project", in: app) else { XCTFail(app.debugDescription); return }
-        project.tap()
+        guard tapTopmost("item.Project", in: app) else { XCTFail(app.debugDescription); return }
         let render = app.buttons["render"]
         guard render.waitForExistence(timeout:6) else { XCTFail(app.debugDescription); return }
         render.tap()
         guard title.waitForExistence(timeout:6) else { XCTFail(app.debugDescription); return }
         title.tap(); title.typeText("Opening shot"); app.buttons["save"].tap()
-        guard app.buttons["item.Render"].firstMatch.waitForExistence(timeout:6),
-              let job = hittable("item.Render", in: app) else { XCTFail(app.debugDescription); return }
-        job.tap()
+        guard tapTopmost("item.Render", in: app) else { XCTFail(app.debugDescription); return }
         for label in ["Pause","Resume","Confirm complete"] {
             let control = app.buttons[label].firstMatch
             guard control.waitForExistence(timeout:6) else { XCTFail(app.debugDescription); return }
