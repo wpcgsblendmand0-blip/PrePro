@@ -1,0 +1,128 @@
+import SwiftUI
+import WebKit
+import SafariServices
+import Network
+
+@MainActor final class WebSession: NSObject, ObservableObject, WKNavigationDelegate {
+    let view: WKWebView
+    @Published var address = "", message = "", loading = false, offline = false
+    @Published var canBack = false, canForward = false
+    let network = NWPathMonitor()
+    var changed: ((URL) -> Void)?
+    override init() {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = .all
+        view = WKWebView(frame:.zero,configuration:config)
+        super.init()
+        view.navigationDelegate = self
+        view.allowsBackForwardNavigationGestures = true
+        network.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in self?.offline = path.status != .satisfied }
+        }
+        network.start(queue:DispatchQueue(label:"prepro.network"))
+    }
+    deinit { network.cancel() }
+    static func url(_ text: String) -> URL? {
+        let s = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        if let url = safeURL(s) { return url }
+        guard !s.isEmpty, !s.contains(":") else { return nil }
+        if s.contains(".") && !s.contains(" ") { return safeURL("https://"+s) }
+        var search = URLComponents(string:"https://duckduckgo.com/")
+        search?.queryItems = [URLQueryItem(name:"q",value:s)]
+        return search?.url
+    }
+    func go() {
+        guard let url = Self.url(address) else { message = "Enter a search or a secure HTTPS address."; return }
+        message = ""; loading = true; view.load(URLRequest(url:url))
+    }
+    func webView(_ webView: WKWebView,decidePolicyFor action: WKNavigationAction,decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url, safeURL(url.absoluteString) != nil else {
+            if action.targetFrame?.isMainFrame != false { message = "Only HTTPS pages can open here." }
+            decisionHandler(.cancel); return
+        }
+        if action.targetFrame == nil { webView.load(action.request); decisionHandler(.cancel); return }
+        decisionHandler(.allow)
+    }
+    func webView(_ webView: WKWebView,didStartProvisionalNavigation navigation: WKNavigation!) { loading = true; message = "" }
+    func webView(_ webView: WKWebView,didFinish navigation: WKNavigation!) {
+        loading = false; canBack = view.canGoBack; canForward = view.canGoForward
+        if let url = view.url { address = url.absoluteString; changed?(url) }
+    }
+    func webView(_ webView: WKWebView,didFail navigation: WKNavigation!,withError error: Error) { fail(error) }
+    func webView(_ webView: WKWebView,didFailProvisionalNavigation navigation: WKNavigation!,withError error: Error) { fail(error) }
+    func fail(_ error: Error) { loading = false; if (error as NSError).code != NSURLErrorCancelled { message = error.localizedDescription } }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { message = "Page closed by iOS. Reload to continue." }
+}
+struct WebSurface: UIViewRepresentable {
+    let session: WebSession
+    func makeUIView(context: Context) -> WKWebView { session.view }
+    func updateUIView(_ uiView: WKWebView,context: Context) {}
+    static func dismantleUIView(_ uiView: WKWebView,coordinator: ()) { uiView.stopLoading(); uiView.pauseAllMediaPlayback() }
+}
+struct Safari: UIViewControllerRepresentable {
+    var url: URL
+    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url:url) }
+    func updateUIViewController(_ uiViewController:SFSafariViewController,context:Context) {}
+}
+struct Browser: View {
+    let address: String
+    var panel: UUID?
+    @Environment(Store.self) var store
+    @Environment(\.scenePhase) var phase
+    @StateObject private var session = WebSession()
+    @State private var safari = false, started = false, muted = true
+    @State private var bookmark: Record?
+    var body: some View {
+        VStack(spacing:6) {
+            HStack {
+                TextField("HTTPS or search",text:$session.address).textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.go).onSubmit { session.go() }
+                Button("Go") { session.go() }
+            }.padding(.horizontal)
+            if session.loading { ProgressView().accessibilityLabel("Loading page") }
+            if session.offline { Text("Offline · reconnect to browse") }
+            if !session.message.isEmpty { Text(session.message).foregroundStyle(.red).font(.caption) }
+            WebSurface(session:session)
+            HStack(spacing:18) {
+                Button("Back",systemImage:"chevron.left") { session.view.goBack() }.disabled(!session.canBack)
+                Button("Forward",systemImage:"chevron.right") { session.view.goForward() }.disabled(!session.canForward)
+                Button("Reload",systemImage:"arrow.clockwise") { session.view.reload() }.disabled(session.view.url == nil)
+                Button("Safari",systemImage:"safari") { session.view.pauseAllMediaPlayback(); safari = true }.disabled(session.view.url == nil)
+                Button("Bookmark",systemImage:"bookmark") {
+                    var r = store.draft(.link); r.title = session.view.title ?? session.address; r.url = session.view.url?.absoluteString ?? ""; bookmark = r
+                }.disabled(session.view.url == nil)
+                Menu("Media",systemImage:"speaker.wave.2") {
+                    Button("Pause all") { session.view.pauseAllMediaPlayback() }
+                    Button(muted ? "Unmute page" : "Mute page") { muted.toggle(); muteMedia() }
+                    Text("Use the player and iPhone volume controls. Some players require Safari.")
+                }
+            }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.vertical,8)
+        }.navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            guard !started else { return }; started = true
+            muted = store.db.workspace.panels.first(where:{ $0.id == panel })?.muted ?? store.prefs.mute
+            session.changed = { url in
+                store.change { db in
+                    if let i = db.workspace.panels.firstIndex(where:{ $0.id == panel }) { db.workspace.panels[i].url = url.absoluteString }
+                    if db.settings.history { db.visits = Array(([url.absoluteString] + db.visits).prefix(100)) }
+                }
+            }
+            session.address = address
+            if !address.isEmpty { session.go() }
+        }
+        .onChange(of:session.loading) { _,loading in if !loading && muted { muteMedia() } }
+        .onChange(of:phase) { _,v in if v != .active { session.view.pauseAllMediaPlayback() } }
+        .onDisappear { session.changed = nil; session.view.pauseAllMediaPlayback() }
+        .sheet(isPresented:$safari) { if let url = session.view.url { Safari(url:url) } }
+        .sheet(item:$bookmark) { Editor(r:$0) }
+    }
+    func muteMedia() {
+        let js = "Array.from(document.querySelectorAll('video,audio')).map(m=>m.muted=" + (muted ? "true" : "false") + ").length"
+        session.view.evaluateJavaScript(js) { output,error in
+            if error != nil || (output as? Int) == 0 && !muted { session.message = "No accessible player. Use site controls or Safari." }
+        }
+        if let panel { store.change { db in if let i = db.workspace.panels.firstIndex(where:{ $0.id == panel }) { db.workspace.panels[i].muted = muted } } }
+    }
+}

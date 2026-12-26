@@ -89,6 +89,10 @@ enum Page: String, CaseIterable, Hashable {
     var editing: Record?
     var opened: UUID?
     var signal = 0
+    var loaded: Bool { context != nil }
+    var delayed: (() -> Void)?
+    var diagnostic = ""
+    private var updates: Task<Void,Never>?
     var lastTouch = Date()
     private var context: ModelContext?
     private var journal: DataV1.Journal?
@@ -142,6 +146,15 @@ enum Page: String, CaseIterable, Hashable {
     }
     func publish() {
         signal += 1
+        do { try Snapshot.write(db,hidden:protected || prefs.privateWidgets); diagnostic = "Widget snapshot updated" }
+        catch { diagnostic = error.localizedDescription }
+        updates?.cancel()
+        updates = Task {
+            do {
+                try await Task.sleep(for:.milliseconds(350))
+                try await Services.sync(db,privateMode:protected,active:UIApplication.shared.applicationState == .active)
+            } catch is CancellationError {} catch { diagnostic = error.localizedDescription }
+        }
         WidgetCenter.shared.reloadAllTimelines()
     }
     func reconcile() {
