@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import AppIntents
 import ActivityKit
 import WidgetKit
@@ -92,6 +93,47 @@ enum Tile: String, CaseIterable {
         case .pending: return .pending
         case .focus: return .focus
         default: return .week
+        }
+    }
+}
+
+extension Tile {
+    var tint: Color {
+        switch self {
+        case .dashboard: return .blue
+        case .checklist: return .teal
+        case .next: return .indigo
+        case .project: return Color(red:0.16,green:0.48,blue:0.87)
+        case .progress: return .mint
+        case .soon: return .orange
+        case .deadline: return .red
+        case .calendar: return .pink
+        case .story: return .purple
+        case .scene: return Color(red:0.32,green:0.36,blue:0.85)
+        case .render: return Color(red:0.55,green:0.28,blue:0.84)
+        case .pending: return Color(red:0.91,green:0.44,blue:0.17)
+        case .focus: return .green
+        case .quick: return .cyan
+        case .week: return Color(red:0.15,green:0.52,blue:0.63)
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .dashboard: return "sun.max.fill"
+        case .checklist: return "checklist"
+        case .next: return "arrow.right.circle.fill"
+        case .project: return "folder.fill"
+        case .progress: return "chart.pie.fill"
+        case .soon: return "calendar.badge.clock"
+        case .deadline: return "hourglass"
+        case .calendar: return "calendar"
+        case .story: return "book.fill"
+        case .scene: return "movieclapper.fill"
+        case .render: return "cube.fill"
+        case .pending: return "checkmark.seal.fill"
+        case .focus: return "timer"
+        case .quick: return "plus.circle.fill"
+        case .week: return "chart.bar.fill"
         }
     }
 }

@@ -117,7 +117,7 @@ struct GlassChoices: View {
                         } label: {
                             Text(names[i]).font(.subheadline.weight(.semibold)).fixedSize()
                                 .padding(.horizontal,15).frame(minHeight:46)
-                                .foregroundStyle(i == index ? Color.white : .primary)
+                                .foregroundStyle(i == index ? Color(uiColor:.systemBackground) : .primary)
                                 .background(i == index ? ink : Color.clear,in:Capsule())
                                 .glassEffect(.regular.interactive(),in:Capsule())
                         }.buttonStyle(.plain).id(i).accessibilityAddTraits(index == i ? .isSelected : [])

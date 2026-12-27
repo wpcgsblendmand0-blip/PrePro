@@ -1,4 +1,5 @@
 import SwiftUI
+import ActivityKit
 import UniformTypeIdentifiers
 import FoundationModels
 import UserNotifications
@@ -47,7 +48,7 @@ struct BackupSettings: View {
             }
             Button("Inspect PrePro backup") { importing = true }
             if !message.isEmpty { Text(message) }
-        }.navigationTitle("Backup").disabled(busy).overlay { if busy { ProgressView("Processing backup") } }
+        }.litPage().navigationTitle("Backup").disabled(busy).overlay { if busy { ProgressView("Processing backup") } }
         .fileExporter(isPresented:$exporting,document:document,contentType:.json,defaultFilename:"PrePro-backup") { outcome in
             do { _ = try outcome.get(); message = "Export finished." } catch { message = error.localizedDescription }
         }
@@ -63,7 +64,7 @@ struct BackupSettings: View {
                     defer { busy = false }
                     do {
                         var checked = try await Backup.inspect(data,passphrase:secure ? pass : nil)
-                        checked.settings.privateWidgets = true; checked.settings.privateNotices = true; checked.settings.spotlight = false
+                        checked.settings.showLive = false; checked.settings.privateWidgets = true; checked.settings.privateNotices = true; checked.settings.spotlight = false
                         checked.settings.notices = [:]
                         for i in checked.items.indices { checked.items[i].alarm = false }
                         for i in checked.workspace.panels.indices { checked.workspace.panels[i].transform = [] }
@@ -95,8 +96,8 @@ struct HistorySettings: View {
                 ForEach(store.db.items.filter { ($0.expiry(years:years) ?? .distantFuture) <= Date()+90*86400 }) { r in
                     NavigationLink { Detail(id:r.id) } label: { LabeledContent(r.title,value:r.expiry(years:years)?.formatted() ?? "") }
                 }
-            }
-        }.navigationTitle("History and retention").onAppear { years = store.prefs.years }
+            }.glassRow()
+        }.litPage().navigationTitle("History and retention").onAppear { years = store.prefs.years }
         .confirmationDialog("Apply this expiry policy? Expired work can be permanently removed.",isPresented:$confirm,titleVisibility:.visible) {
             Button("Apply policy",role:.destructive) { store.change { $0.settings.years = years; try $0.reconcile(now:.now) } }
         }
@@ -104,57 +105,91 @@ struct HistorySettings: View {
 }
 struct SettingsView: View {
     @Environment(Store.self) var store
-    @State private var erase = false
-    @State private var reset = false
+    var body: some View {
+        PanelPage(title:"Settings") {
+            GroupTitle("Personalize")
+            Portal("Appearance","paintpalette.fill",.indigo,"Colors, text size and motion") { Appearance() }
+            Portal("App icon","app.dashed",.blue) { IconGallery() }
+            Portal("Dashboard","rectangle.grid.2x2.fill",.teal) { DashboardSettings() }
+            GroupTitle("Stay on track")
+            Portal("Notifications and alarms","bell.badge.fill",.orange) { NotificationSettings() }
+            Portal("Widgets and Live Activities","rectangle.2.swap",.purple) { WidgetSettings() }
+            Portal("Planner and render","calendar",.blue,"Hours, narration and estimates") { DefaultsSettings() }
+            Portal("Assistant and AR","waveform",.teal,"Voice, language and camera quality") { IntelligenceSettings() }
+            GroupTitle("Privacy and storage")
+            if store.protected {
+                Portal("App lock","lock.fill",.indigo,"Manage password and Face ID") { SecuritySettings() }
+            } else {
+                Portal("Set up password","lock.open.fill",.indigo,"4 or 6 digits · optional Face ID") { PINSetup(removing:false) }
+            }
+            Portal("Privacy and permissions","hand.raised.fill",.mint) { PrivacySettings() }
+            Portal("History and retention","clock.arrow.circlepath",.orange) { HistorySettings() }
+            Portal("Backup and restore","externaldrive.fill",.blue) { BackupSettings() }
+            Portal("Storage and reset","internaldrive.fill",.gray) { StorageSettings() }
+        }
+    }
+}
+struct WidgetSettings: View {
+    @Environment(Store.self) var store
+    var body: some View {
+        PanelPage(title:"Widgets") {
+            Toggle("Show widget details",isOn:Binding(get:{ !store.prefs.privateWidgets },set:{ value in store.change { $0.settings.privateWidgets = !value } }))
+                .disabled(store.protected).padding(18).crystal()
+            Toggle("Live Activities",isOn:Binding(get:{ store.prefs.showLive ?? !store.prefs.privateWidgets },set:{ value in store.change { $0.settings.showLive = value } }))
+                .disabled(store.protected).padding(18).crystal()
+            Text(store.protected ? "App lock hides titles and turns off Live Activities." : "Share titles and progress with iOS. Live Activities appear for running focus sessions and render estimates within eight hours.")
+            if !ActivityAuthorizationInfo().areActivitiesEnabled { Text("Live Activities are unavailable or disabled on this device.").foregroundStyle(.secondary) }
+            Button("Refresh widgets",systemImage:"arrow.clockwise") { store.publish() }.buttonStyle(.glass)
+            Text(store.diagnostic).font(.subheadline)
+            GroupTitle("Widget gallery")
+            Text("On the Home Screen, hold an empty area and choose Edit → Add Widget → PrePro. On the Lock Screen choose a circle or a line. For one Home Screen icon, add New PrePro task from Shortcuts.")
+            ForEach(Tile.allCases,id:\.self) { t in
+                Label(t.rawValue,systemImage:t.symbol).font(.headline).padding(16).frame(maxWidth:.infinity,alignment:.leading).crystal(t.tint)
+            }
+        }
+    }
+}
+struct PrivacySettings: View {
+    @Environment(Store.self) var store
     @State private var history = false
     @Environment(\.openURL) var open
     var body: some View {
-        Form {
-            Section("Workspace") {
-                NavigationLink("Appearance and app icons") { Appearance() }
-                NavigationLink("Dashboard") { DashboardSettings() }
-                NavigationLink("Notifications and alarms") { NotificationSettings() }
-                NavigationLink("Planner, writing and render") { DefaultsSettings() }
-                NavigationLink("Assistant and AR") { IntelligenceSettings() }
-            }
-            Section("Security and privacy") {
-                NavigationLink("App lock and Face ID") { SecuritySettings() }
-                Toggle("Hide widget and Live Activity details",isOn:store.binding(\.privateWidgets))
-                Toggle("Hide notification text",isOn:store.binding(\.privateNotices))
-                Toggle("Index in Spotlight",isOn:store.binding(\.spotlight))
-                Text("App lock always hides shared details and disables search indexing. iOS controls when existing previews refresh.")
-                Toggle("Remember last 100 web pages",isOn:store.binding(\.history))
-                NavigationLink("Browser history") {
-                    List {
-                        ForEach(Array(store.db.visits.enumerated()),id:\.offset) { _,url in NavigationLink(url) { Browser(address:url) } }
-                        Button("Clear history",role:.destructive) { history = true }
-                    }.confirmationDialog("Clear browser history?",isPresented:$history) {
-                        Button("Clear",role:.destructive) { store.change { $0.visits.removeAll() } }
-                    }
+        PanelPage(title:"Privacy") {
+            Toggle("Hide notification text",isOn:store.binding(\.privateNotices)).padding(18).crystal()
+            Toggle("Index in Spotlight",isOn:store.binding(\.spotlight)).disabled(store.protected).padding(18).crystal()
+            Text("App lock keeps shared details private and disables search indexing. iOS controls preview refresh.").foregroundStyle(.secondary)
+            Toggle("Remember recent pages",isOn:store.binding(\.history)).padding(18).crystal()
+            Portal("Browser history","safari",.blue,"Up to 100 pages") {
+                List {
+                    ForEach(Array(store.db.visits.enumerated()),id:\.offset) { _,url in NavigationLink(url) { Browser(address:url) }.glassRow() }
+                    Button("Clear history",role:.destructive) { history = true }.disabled(store.db.visits.isEmpty)
+                }.litPage().navigationTitle("History").confirmationDialog("Clear browser history?",isPresented:$history) {
+                    Button("Clear",role:.destructive) { store.change { $0.visits.removeAll() } }
                 }
-                Button("System permissions") { if let url = URL(string:UIApplication.openSettingsURLString) { open(url) } }
             }
-            Section("Accessibility") {
-                Toggle("Emphasize text",isOn:store.binding(\.bold))
-                Toggle("Reduce motion",isOn:store.binding(\.reduceMotion))
-            }
-            Section("Storage and diagnostics") {
-                NavigationLink("History and retention") { HistorySettings() }
-                NavigationLink("Local backup and restore") { BackupSettings() }
-                LabeledContent("Library size",value:ByteCountFormatter.string(fromByteCount:Int64((try? JSONEncoder().encode(store.db).count) ?? 0),countStyle:.file))
-                LabeledContent("Records",value:"\(store.db.items.count)")
-                Text(store.diagnostic).font(.caption)
-                Button("Refresh reminders and widgets") { store.publish() }
-                Button("Reset preferences",role:.destructive) { reset = true }
-                Button("Erase local work",role:.destructive) { erase = true }
-            }
-        }.navigationTitle("Settings")
+            Button("System permissions",systemImage:"gear") { if let url = URL(string:UIApplication.openSettingsURLString) { open(url) } }.buttonStyle(.glass)
+        }
+    }
+}
+struct StorageSettings: View {
+    @Environment(Store.self) var store
+    @State private var erase = false
+    @State private var reset = false
+    var body: some View {
+        PanelPage(title:"Storage and reset") {
+            LabeledContent("Library size",value:ByteCountFormatter.string(fromByteCount:Int64((try? JSONEncoder().encode(store.db).count) ?? 0),countStyle:.file)).padding(18).crystal()
+            LabeledContent("Records",value:"\(store.db.items.count)").padding(18).crystal()
+            Text(store.diagnostic).font(.subheadline)
+            Button("Refresh reminders and widgets") { store.publish() }.buttonStyle(.glass)
+            Button("Reset preferences",role:.destructive) { reset = true }.buttonStyle(.glass)
+            Button("Erase local work",role:.destructive) { erase = true }.buttonStyle(.glass)
+        }
         .confirmationDialog("Reset settings and turn off reminders? Work and lock remain.",isPresented:$reset,titleVisibility:.visible) {
             Button("Reset preferences",role:.destructive) { store.change { $0.settings = Preferences() } }
         }.confirmationDialog("Erase all local work, history and room data permanently? Your lock remains.",isPresented:$erase,titleVisibility:.visible) {
             Button("Erase local work",role:.destructive) {
                 if store.change({ $0 = Library() }) {
-                    RoomMap.remove()
+                    PagePreviews.cache.removeAllObjects(); RoomMap.remove()
                     UNUserNotificationCenter.current().removeAllDeliveredNotifications()
                 }
             }
@@ -165,14 +200,18 @@ struct DefaultsSettings: View {
     @Environment(Store.self) var store
     var body: some View {
         Form {
+            Section("Workday") {
             Stepper("Start · \(store.prefs.workStart) h",value:store.binding(\.workStart),in:0...(store.prefs.workEnd-1))
             Stepper("End · \(store.prefs.workEnd) h",value:store.binding(\.workEnd),in:(store.prefs.workStart+1)...24)
             Stepper("Repeat every \(store.prefs.recurrence) units",value:store.binding(\.recurrence),in:1...365)
+            }.glassRow()
+            Section("Production") {
             Stepper("Narration · \(store.prefs.wpm) wpm",value:store.binding(\.wpm),in:40...400,step:5)
             Stepper("Default FPS · \(store.prefs.fps.formatted())",value:store.binding(\.fps),in:1...240)
             Stepper("Seconds/frame · \(store.prefs.seconds.formatted())",value:store.binding(\.seconds),in:0.25...3600,step:0.25)
             Stepper("Buffer · \(store.prefs.buffer.formatted())%",value:store.binding(\.buffer),in:0...500,step:5)
-        }.navigationTitle("Defaults")
+            }.glassRow()
+        }.litPage().navigationTitle("Defaults")
     }
 }
 struct IntelligenceSettings: View {
@@ -187,13 +226,19 @@ struct IntelligenceSettings: View {
                     Text("English").tag("en-US"); Text("Hindi").tag("hi-IN"); Text("Punjabi").tag("pa-IN")
                 }
                 Text("Available languages depend on installed on-device recognition.")
-            }
+            }.glassRow()
             Section("Spatial workspace") {
+                Picker("Camera priority",selection:Binding(get:{ store.prefs.cameraPreference ?? 0 },set:{ x in store.change { $0.settings.cameraPreference = x } })) {
+                    Text("Highest resolution · prefer 4K").tag(0)
+                    Text("Smooth motion · prefer 60 fps").tag(1)
+                    Text("Automatic").tag(2)
+                }
+                Text("PrePro selects 4K at 60 fps when ARKit offers it. Otherwise it follows your priority and shows the selected format in AR.")
                 Picker("Texture quality",selection:store.binding(\.quality)) { Text("Economy").tag(0); Text("Standard").tag(1) }
                 Toggle("Mute page media initially",isOn:store.binding(\.mute))
                 Stepper("Panel limit · \(store.prefs.panelLimit)",value:store.binding(\.panelLimit),in:max(1,store.db.workspace.panels.count)...15)
                 Text("Only the focused browser can play audio. Some sites control their own media.")
-            }
-        }.navigationTitle("Assistant and AR")
+            }.glassRow()
+        }.litPage().navigationTitle("Assistant and AR")
     }
 }

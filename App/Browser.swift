@@ -26,6 +26,7 @@ import Network
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = .all
+        config.allowsPictureInPictureMediaPlayback = false
         view = WKWebView(frame:.zero,configuration:config)
         super.init()
         view.navigationDelegate = self
@@ -36,12 +37,13 @@ import Network
         network.start(queue:DispatchQueue(label:"prepro.network"))
     }
     deinit { network.cancel() }
+    static let startPage = "https://www.google.com/"
     static func url(_ text: String) -> URL? {
         let s = text.trimmingCharacters(in:.whitespacesAndNewlines)
         if let url = safeURL(s) { return url }
         guard !s.isEmpty, !s.contains(":") else { return nil }
         if s.contains(".") && !s.contains(" ") { return safeURL("https://"+s) }
-        var search = URLComponents(string:"https://duckduckgo.com/")
+        var search = URLComponents(string:"https://www.google.com/search")
         search?.queryItems = [URLQueryItem(name:"q",value:s)]
         return search?.url
     }
@@ -84,6 +86,8 @@ struct Browser: View {
     @Environment(Store.self) var store
     @Environment(\.scenePhase) var phase
     @StateObject private var session = WebSession()
+    @FocusState private var typing: Bool
+    @State private var query = ""
     @State private var safari = false
     @State private var started = false
     @State private var muted = true
@@ -91,15 +95,20 @@ struct Browser: View {
     var body: some View {
         VStack(spacing:6) {
             HStack {
-                TextField("HTTPS or search",text:$session.address).textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.go).onSubmit { session.go() }
-                Button("Go") { session.go() }
-            }.padding(.horizontal)
+                Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search Google or type a URL",text:$query).focused($typing).keyboardType(.webSearch)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.go).onSubmit(submit)
+                    .accessibilityIdentifier("browserAddress")
+                if typing && !query.isEmpty {
+                    Button("Clear",systemImage:"xmark.circle.fill") { query = "" }.labelStyle(.iconOnly)
+                }
+                Button("Go") { submit() }.buttonStyle(.glassProminent)
+            }.padding(.leading,16).padding(.trailing,5).padding(.vertical,5).glassEffect().padding(.horizontal,12)
             if session.loading { ProgressView().accessibilityLabel("Loading page") }
             if session.offline { Text("Offline · reconnect to browse") }
             if !session.message.isEmpty { Text(session.message).foregroundStyle(.red).font(.caption) }
             WebSurface(session:session)
-            HStack(spacing:18) {
+            HStack(spacing:20) {
                 Button("Back",systemImage:"chevron.left") { session.view.goBack() }.disabled(!session.canBack)
                 Button("Forward",systemImage:"chevron.right") { session.view.goForward() }.disabled(!session.canForward)
                 Button("Reload",systemImage:"arrow.clockwise") { session.view.reload() }.disabled(session.view.url == nil)
@@ -124,7 +133,7 @@ struct Browser: View {
                     Button(muted ? "Unmute page" : "Mute page") { muted.toggle(); muteMedia() }
                     Text("Use the player and iPhone volume controls. Some players require Safari.")
                 }
-            }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.vertical,8)
+            }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal,18).padding(.vertical,14).glassEffect().padding(.bottom,5)
         }.navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard !started else { return }; started = true
@@ -138,14 +147,28 @@ struct Browser: View {
                     if db.settings.history { db.visits = Array(([url.absoluteString] + db.visits).prefix(100)) }
                 }
             }
-            session.address = address
-            if !address.isEmpty { session.go() }
+            session.address = address.isEmpty ? WebSession.startPage : address
+            query = session.address == WebSession.startPage ? "" : session.address
+            session.go()
         }
+        .onChange(of:session.address) { _,address in if !typing { query = address == WebSession.startPage ? "" : address } }
+        .task {
+            if panel != nil {
+                try? await Task.sleep(for:.milliseconds(350))
+                if !Task.isCancelled { typing = true; query = "" }
+            }
+        }
+        .onChange(of:store.page) { _,_ in session.view.pauseAllMediaPlayback() }
         .onChange(of:session.loading) { _,loading in if !loading && muted { muteMedia() } }
         .onChange(of:phase) { _,v in if v != .active { session.view.pauseAllMediaPlayback() } }
         .onDisappear { session.changed = nil; session.view.pauseAllMediaPlayback() }
         .sheet(isPresented:$safari) { if let url = session.view.url { Safari(url:url) } }
         .sheet(item:$bookmark) { Editor(r:$0) }
+    }
+    func submit() {
+        typing = false
+        session.address = query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? WebSession.startPage : query
+        session.go()
     }
     func muteMedia() {
         let js = "Array.from(document.querySelectorAll('video,audio')).map(m=>m.muted=" + (muted ? "true" : "false") + ").length"

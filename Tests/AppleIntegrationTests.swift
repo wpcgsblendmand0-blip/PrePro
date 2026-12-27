@@ -42,7 +42,7 @@ final class AppleIntegrationTests: XCTestCase {
         XCTAssertNil(WebSession.url("http://example.com"))
         XCTAssertNil(WebSession.url("javascript:alert(1)"))
         XCTAssertEqual(WebSession.url("example.org")?.scheme,"https")
-        XCTAssertEqual(WebSession.url("simple query")?.host,"duckduckgo.com")
+        XCTAssertEqual(WebSession.url("simple query")?.host,"www.google.com")
     }
     func testSealedBackupRoundTrip() async throws {
         var db = Library()

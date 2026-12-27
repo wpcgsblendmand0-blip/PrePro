@@ -48,4 +48,26 @@ final class PlanningTests: XCTestCase {
         XCTAssertNil(safeURL("file:///etc/hosts"))
         XCTAssertNil(safeURL("https://name:password@example.org"))
     }
+    func testPlannerDragKeepsTimesAndEditsNothingBeforeApproval() throws {
+        var calendar = Calendar(identifier:.gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier:"America/New_York"))
+        let start = try XCTUnwrap(calendar.date(from:.init(year:2026,month:3,day:7,hour:9)))
+        var r = Record(.task,"Camera test")
+        r.start = start; r.end = start+1800; r.due = start+3600; r.reminder = start-900
+        let next = try XCTUnwrap(r.moving(to:start+86400,calendar:calendar))
+        XCTAssertEqual(r.start,start)
+        XCTAssertEqual(next.start,start+23*3600)
+        XCTAssertEqual(next.end,next.start!+1800)
+        XCTAssertEqual(next.reminder,next.start!-900)
+        r.status = .done
+        XCTAssertNil(r.moving(to:start+86400,calendar:calendar))
+    }
+    func testDisplayPreferenceCompatibility() throws {
+        var db = Library()
+        let data = try JSONEncoder().encode(db)
+        XCTAssertFalse(String(decoding:data,as:UTF8.self).contains("textScale"))
+        XCTAssertEqual(try Library.decode(data),db)
+        db.settings.textScale = 2; db.settings.showLive = true; db.settings.cameraPreference = 1
+        XCTAssertEqual(try Library.decode(JSONEncoder().encode(db)),db)
+    }
 }

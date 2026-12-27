@@ -41,7 +41,7 @@ struct RenderFields: View {
             NumberField("Seconds per frame",$plan.seconds)
             Toggle("Ideal parallel scaling",isOn:$plan.parallel)
             if plan.parallel { Stepper("Workers · \(plan.workers)",value:$plan.workers,in:1...10000) }
-        }
+        }.glassRow()
         Section("Allowance") {
             Toggle("Percentage buffer",isOn:$plan.percentage)
             NumberField(plan.percentage ? "Buffer %" : "Buffer minutes",$plan.buffer)
@@ -51,12 +51,12 @@ struct RenderFields: View {
                 LabeledContent("Estimated work",value:clockText(result.duration)).monospacedDigit()
             } else { Text("Check range, step, progress and rate.").foregroundStyle(.red) }
             Text("Updating actual frames starts a new estimate from that count. Estimates cannot detect when rendering finishes.")
-        }
+        }.glassRow()
         Section("Output") {
             TextField("Resolution",text:$plan.resolution)
             TextField("Engine",text:$plan.engine)
             NumberField("FPS",$fps)
-        }
+        }.glassRow()
     }
 }
 
@@ -79,7 +79,7 @@ struct Editor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Title",text:$r.title).accessibilityIdentifier("title")
+                    TextField("Title",text:$r.title).font(.title3.bold()).accessibilityIdentifier("title")
                     if r.kind != .project {
                         Picker("Project",selection:$r.project) {
                             Text("Standalone").tag(nil as UUID?)
@@ -102,9 +102,9 @@ struct Editor: View {
                     } else if existing == nil { Toggle("Start when saved or at start time",isOn:$startNow) }
                     if r.kind == .link { TextField("https://",text:$r.url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled() }
                     TextField("Tags",text:$r.tags)
-                }
+                }.glassRow()
                 if r.kind == .project {
-                    Section("Identity") {
+                    DisclosureGroup("Color, category and icon") {
                         TextField("Category",text:$r.category)
                         Picker("Symbol",selection:$r.icon) {
                             Text("Default").tag("")
@@ -113,17 +113,17 @@ struct Editor: View {
                         Picker("Color",selection:$r.color) {
                             ForEach(Theme.all.indices,id:\.self) { i in Text(Theme.all[i].name).tag(i) }
                         }
-                    }
+                    }.glassRow(.blue)
                 }
                 if r.kind == .render { RenderFields(plan:$r.render,fps:$r.fps) }
                 if r.kind.writing { writing }
-                else { TextField("Description",text:$r.body,axis:.vertical).lineLimit(2...12) }
+                else { TextField("Description",text:$r.body,axis:.vertical).lineLimit(2...12).glassRow() }
                 if r.kind == .project || r.kind.writing {
                     Menu("Insert template") {
                         Button("Production outline") { r.body += "\nBrief\n\nCrew\n\nSchedule\n\nDelivery\n" }
                         Button("Scene outline") { r.body += "\nINT. LOCATION – DAY\n\nAction\n\nSPEAKER\n" }
                         ForEach(store.db.active.filter { $0.kind == .template && $0.id != r.id }) { t in Button(t.title) { r.body += t.body } }
-                    }
+                    }.glassRow(.indigo)
                 }
                 if [.scene,.shot,.voice].contains(r.kind) {
                     Section("Production") {
@@ -132,14 +132,14 @@ struct Editor: View {
                         NumberField("Duration in seconds",$r.duration)
                         NumberField("FPS",$r.fps)
                         if let count = try? frames(r.duration,r.fps) { LabeledContent("Frames",value:String(count)) }
-                    }
+                    }.glassRow()
                 }
                 if r.kind.taskLike { dependencies }
                 if !r.kind.writing && r.kind != .link { schedule }
-                TextField("Notes",text:$r.notes,axis:.vertical).lineLimit(2...12)
+                TextField("Notes",text:$r.notes,axis:.vertical).lineLimit(2...12).glassRow()
                 if !message.isEmpty { Text(message).foregroundStyle(.red) }
             }
-            .navigationTitle(r.kind.rawValue).navigationBarTitleDisplayMode(.inline)
+            .litPage().navigationTitle(r.kind.rawValue).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) {
                     Button(r.kind.writing && existing != nil ? "Close" : "Cancel") { if flushText() { dismiss() } }
@@ -168,7 +168,7 @@ struct Editor: View {
     }
     @ViewBuilder var writing: some View {
         Section("Text") {
-            TextEditor(text:$r.body).frame(minHeight:210).accessibilityLabel("Draft")
+            TextEditor(text:$r.body).font(.body).scrollContentBackground(.hidden).frame(minHeight:260).accessibilityLabel("Draft")
                 .onChange(of:r.body) { _,_ in
                     autosave?.cancel()
                     autosave = Task { @MainActor in
@@ -193,7 +193,7 @@ struct Editor: View {
                 }
             }.buttonStyle(.borderless)
             Text(existing == nil ? "Save to start autosaving text." : "Draft text autosaves. Other fields apply on Save.").font(.caption)
-        }
+        }.glassRow()
     }
     @ViewBuilder var dependencies: some View {
         Section("Prerequisites") {
@@ -203,7 +203,7 @@ struct Editor: View {
                     if v { r.dependencies.insert(item.id) } else { r.dependencies.remove(item.id) }
                 }))
             }
-        }
+        }.glassRow()
     }
     @ViewBuilder var schedule: some View {
         Section("Schedule") {
@@ -221,7 +221,7 @@ struct Editor: View {
             if r.kind == .render {
                 Stepper("Follow up every \(r.followUp) min · 0 off",value:$r.followUp,in:0...1440,step:15)
             }
-        }
+        }.glassRow()
         if r.kind == .task {
             Section("Repeat from due date") {
                 Picker("Frequency",selection:$r.rule.unit) {
@@ -233,7 +233,7 @@ struct Editor: View {
                     if existing?.rule.unit != RepeatUnit.none && existing != nil { Toggle("Apply edits to future work",isOn:$future) }
                     Text("Complete or skip to advance one occurrence. Missed work stays pending.").font(.caption)
                 }
-            }
+            }.glassRow()
         }
     }
     func commit() {

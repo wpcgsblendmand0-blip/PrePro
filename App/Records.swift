@@ -91,7 +91,7 @@ struct EventList: View {
                 }
                 Text(e.date.formatted()).font(.subheadline).foregroundStyle(.secondary)
             }
-        }.overlay { if events.isEmpty { ContentUnavailableView("No activity",systemImage:"clock") } }.navigationTitle("Activity")
+        }.litPage().overlay { if events.isEmpty { ContentUnavailableView("No activity",systemImage:"clock") } }.navigationTitle("Activity")
     }
 }
 
@@ -139,7 +139,7 @@ struct Detail: View {
                             Button("Move to Deleted",role:.destructive) {
                                 if store.change({ $0.trash(id) }) { dismiss() }
                             }
-                        }
+                        }.glassRow()
                     }
                 }.litPage().navigationTitle(r.title).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -175,7 +175,7 @@ struct Detail: View {
         if !jobs.isEmpty {
             Section("Render history and estimates") {
                 ForEach(jobs.sorted(by:{ $0.updated > $1.updated })) { RecordLink(r:$0) }
-            }
+            }.glassRow()
         }
         Section("Production") {
             ForEach(Kind.allCases.filter { ![.project,.version,.template].contains($0) }) { kind in
@@ -186,7 +186,7 @@ struct Detail: View {
             }
             NavigationLink("Analytics") { Analytics(project:id) }
             Button("Archive") { var copy = r; copy.status = .archived; _ = store.save(copy) }.disabled(r.status == .archived)
-        }
+        }.glassRow()
     }
     @ViewBuilder func actions(_ r: Record) -> some View {
         Section {
@@ -201,7 +201,7 @@ struct Detail: View {
                 Button("Snooze 30 minutes") { var copy = r; copy.reminder = Date()+1800; _ = store.save(copy) }
                 if r.rule.unit != .none { Button("Skip occurrence") { var copy = r; copy.status = .cancelled; _ = store.save(copy) } }
             }
-        }
+        }.glassRow()
     }
     @ViewBuilder func versions(_ r: Record) -> some View {
         Section("Version history") {
@@ -209,7 +209,7 @@ struct Detail: View {
             ForEach(store.db.active.filter { $0.parent == id && $0.kind == .version }.reversed()) { v in
                 NavigationLink(v.created.formatted()) { Detail(id:v.id) }
             }
-        }
+        }.glassRow()
     }
     @ViewBuilder func timer(_ r: Record) -> some View {
         Section(r.kind == .render ? "Estimate only" : "Session") {
@@ -228,7 +228,7 @@ struct Detail: View {
                 Button("Stop",role:.destructive) { destructive = "Stop" }
             }
             Button("Restart",role:.destructive) { destructive = "Restart" }
-        }
+        }.glassRow()
     }
     func changeStatus(_ r: Record,_ status: Status) { var copy = r; copy.status = status; _ = store.save(copy) }
 }

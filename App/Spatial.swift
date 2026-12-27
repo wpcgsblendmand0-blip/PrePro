@@ -37,6 +37,7 @@ struct SpatialView: View {
     @State private var status = "Move slowly to find a surface."
     @State private var selected: UUID?
     @State private var focus: Panel?
+    @State private var format = ""
     @State private var adding = false
     @State private var listing = false
     @State private var reset = false
@@ -52,15 +53,16 @@ struct SpatialView: View {
     var body: some View {
         ZStack {
             if store.page == .ar && phase == .active && available && !store.locked {
-                RoomView(store:store,selected:$selected,status:$status,panels:panels,signal:store.signal,save:save,paused:focus != nil)
+                RoomView(store:store,selected:$selected,status:$status,focus:$focus,format:$format,panels:panels,signal:store.signal,save:save,paused:focus != nil)
                     .id(session).ignoresSafeArea()
             } else if !available {
+                CanvasLight()
                 VStack {
                     ContentUnavailableView("Spatial panel list",systemImage:"viewfinder",description:Text(ARWorldTrackingConfiguration.isSupported ? "Allow camera access to place panels." : "World tracking needs a supported iPhone."))
                         .frame(maxHeight:220)
                     if permission == .denied { Button("Open Settings") { if let url = URL(string:UIApplication.openSettingsURLString) { open(url) } } }
                     List(panels) { p in
-                        Button(p.type.rawValue) { selected = p.id; focus = p }
+                        Button(p.type.rawValue) { selected = p.id; focus = p }.glassRow()
                     }
                 }.padding(.vertical,80)
             }
@@ -73,9 +75,18 @@ struct SpatialView: View {
                         .controlSize(.large).disabled(full).accessibilityIdentifier("addPanel")
                 }
                 if full { Text("Close a panel to add another.").padding(8).glassEffect() }
-                if available { Text(status).font(.caption).padding(8).glassEffect() }
+                if available {
+                    Text(status).font(.subheadline).multilineTextAlignment(.center).padding(12).crystal()
+                    if !format.isEmpty { Text(format).font(.footnote.monospacedDigit()).padding(9).glassEffect() }
+                }
                 Spacer()
                 if let p = chosen {
+                    if p.type == .web || p.type == .search {
+                        Button { focus = p } label: {
+                            Label(URL(string:p.url)?.host ?? "Search Google",systemImage:"magnifyingglass")
+                                .lineLimit(1).frame(maxWidth:.infinity).padding(.vertical,7)
+                        }.buttonStyle(.glass).accessibilityLabel("Search or type an address")
+                    }
                     HStack {
                         Button("Focus",systemImage:"arrow.up.left.and.arrow.down.right") { focus = p }
                         Button(p.locked ? "Unlock" : "Lock",systemImage:p.locked ? "lock.open" : "lock") { edit(p) { $0.locked.toggle() } }
@@ -88,7 +99,7 @@ struct SpatialView: View {
                             Button("Place in front") { edit(p) { $0.transform = []; $0.hidden = false; $0.angle = 0; $0.scale = 1 } }.disabled(p.locked)
                             Button("Close panel",role:.destructive) { close = true }
                         }
-                    }.buttonStyle(.glass).padding(6).glassEffect()
+                    }.buttonStyle(.glass).padding(6)
                 }
             }.padding()
         }.toolbar(.hidden,for:.navigationBar)
@@ -116,8 +127,8 @@ struct SpatialView: View {
                         Button("Reposition in this room") { listing = false; rebase = true }
                     }
                     Button("Reset workspace",role:.destructive) { listing = false; reset = true }
-                    Text("Panels autosave. Select a panel to focus, lock or reposition. Tap in AR, drag to move, pinch to resize and rotate with two fingers. A saved room map stores spatial data on this device. Rescan the same area to restore.")
-                }.navigationTitle("Panels")
+                    Text("Panels autosave. Select a panel to focus, lock or reposition. Tap to select, double-tap to open, drag to move, pinch to resize and rotate with two fingers. A saved room map stores spatial data on this device. Rescan the same area to restore.")
+                }.litPage().navigationTitle("Panels")
                 .toolbar { ToolbarItem { Button("Done") { listing = false } } }
             }
         }
@@ -142,7 +153,8 @@ struct SpatialView: View {
 }
 struct PanelBuilder: View {
     @Environment(\.dismiss) var dismiss
-    @State private var kind = PanelType.projects
+    @State private var kind = PanelType.web
+    @Environment(Store.self) var store
     @State private var project: UUID?
     @State private var address = ""
     @State private var message = ""
@@ -151,17 +163,20 @@ struct PanelBuilder: View {
         NavigationStack {
             Form {
                 Picker("Content",selection:$kind) { ForEach(PanelType.allCases,id:\.self) { Text($0.rawValue) } }
-                ProjectPicker(value:$project)
-                if kind == .web || kind == .search { TextField("Address or search",text:$address).textInputAutocapitalization(.never) }
+                if kind == .web || kind == .search {
+                    TextField("Google or HTTPS address",text:$address).keyboardType(.webSearch).textInputAutocapitalization(.never).autocorrectionDisabled().glassRow()
+                    Text("Leave blank for Google. Tap the panel to select it, or double-tap to type.").foregroundStyle(.secondary).glassRow()
+                } else { ProjectPicker(value:$project).glassRow() }
                 if !message.isEmpty { Text(message) }
-            }.navigationTitle("New panel")
+            }.litPage().navigationTitle("New panel")
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement:.confirmationAction) {
                     Button("Place") {
                         var p = Panel(type:kind,project:project)
                         if kind == .web || kind == .search {
-                            guard let url = WebSession.url(address) else { message = "Enter an HTTPS page or search."; return }
+                            p.muted = store.prefs.mute
+                            guard let url = WebSession.url(address.isEmpty ? WebSession.startPage : address) else { message = "Enter an HTTPS page or search."; return }
                             p.url = url.absoluteString
                         }
                         if kind == .detail && project == nil { message = "Choose a project."; return }
@@ -205,6 +220,8 @@ struct RoomView: UIViewRepresentable {
     let store: Store
     @Binding var selected: UUID?
     @Binding var status: String
+    @Binding var focus: Panel?
+    @Binding var format: String
     let panels: [Panel]
     let signal: Int
     let save: Int
@@ -239,18 +256,43 @@ struct RoomView: UIViewRepresentable {
         var keys = [UUID:String]()
         var waiting = false, adequate = false
         var gesture: Panel?
+        var offset = SIMD3<Float>.zero
         var lastThermal = ProcessInfo.processInfo.thermalState
         init(_ owner: RoomView) { self.owner = owner }
         func run(_ view: ARView) {
             self.view = view
             let config = ARWorldTrackingConfiguration()
             config.planeDetection = [.horizontal,.vertical]
+            let priority = owner.store.prefs.cameraPreference ?? 0
+            let formats = ARWorldTrackingConfiguration.supportedVideoFormats
+            if priority != 2 {
+                let best = formats.max { a,b in
+                    let left = a.imageResolution.width*a.imageResolution.height
+                    let right = b.imageResolution.width*b.imageResolution.height
+                    if priority == 1 && (a.framesPerSecond >= 60) != (b.framesPerSecond >= 60) {
+                        return a.framesPerSecond < b.framesPerSecond
+                    }
+                    if left != right { return left < right }
+                    return a.framesPerSecond < b.framesPerSecond
+                }
+                if let best { config.videoFormat = best }
+            }
+            let f = config.videoFormat
+            let formatLabel = "\(Int(f.imageResolution.width)) × \(Int(f.imageResolution.height)) · \(f.framesPerSecond) fps camera"
+            Task { @MainActor in self.owner.format = formatLabel }
             config.initialWorldMap = RoomMap.read()
             waiting = config.initialWorldMap == nil && owner.panels.contains { !$0.transform.isEmpty }
             view.session.delegate = self
             view.session.run(config)
-            view.addGestureRecognizer(UITapGestureRecognizer(target:self,action:#selector(tap(_:))))
-            view.addGestureRecognizer(UIPanGestureRecognizer(target:self,action:#selector(manipulate(_:))))
+            let single = UITapGestureRecognizer(target:self,action:#selector(tap(_:)))
+            let double = UITapGestureRecognizer(target:self,action:#selector(openPanel(_:)))
+            double.numberOfTapsRequired = 2
+            single.require(toFail:double)
+            let pan = UIPanGestureRecognizer(target:self,action:#selector(manipulate(_:)))
+            pan.maximumNumberOfTouches = 1
+            view.addGestureRecognizer(single)
+            view.addGestureRecognizer(double)
+            view.addGestureRecognizer(pan)
             view.addGestureRecognizer(UIPinchGestureRecognizer(target:self,action:#selector(manipulate(_:))))
             view.addGestureRecognizer(UIRotationGestureRecognizer(target:self,action:#selector(manipulate(_:))))
             tick = Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in
@@ -260,7 +302,7 @@ struct RoomView: UIViewRepresentable {
         nonisolated func session(_ session: ARSession,cameraDidChangeTrackingState camera: ARCamera) {
             let good: Bool, message: String
             switch camera.trackingState {
-            case .normal: good = true; message = "Aim at a surface and add a panel."
+            case .normal: good = true; message = "Tap to select · Double-tap to open"
             case .limited(.relocalizing): good = false; message = "Scan the saved room or choose Reposition."
             case .limited: good = false; message = "Tracking limited. Move slowly in better light."
             case .notAvailable: good = false; message = "Tracking unavailable. Retry from Panels."
@@ -315,6 +357,17 @@ struct RoomView: UIViewRepresentable {
                     if visible.filter({ $0.transform.isEmpty }).count > 1 {
                         t.columns.3 += t.columns.0 * (Float(i%5)-2)*0.62 + t.columns.1 * (1-Float(i/5))*0.39
                     }
+                    // Keep consecutive placements apart when the phone has not moved.
+                    if !visible.contains(where:{ $0.id != p.id && $0.transform.isEmpty }) {
+                        let origin = t.columns.3
+                        for n in 0..<15 {
+                            let col = [0,1,-1,2,-2][n%5]
+                            let row = [0,1,-1][n/5]
+                            t.columns.3 = origin + t.columns.0 * (Float(col)*0.62) + t.columns.1 * (Float(row)*0.39)
+                            let position = t.columns.3
+                            if !visible.contains(where:{ $0.transform.count == 16 && simd_distance(simd_float4x4(values:$0.transform).columns.3,position) < 0.35 }) { break }
+                        }
+                    }
                     var copy = p; copy.transform = t.numbers
                     Task { @MainActor in self.commit(copy,onlyEmpty:true) }
                     continue
@@ -328,7 +381,7 @@ struct RoomView: UIViewRepresentable {
                 model.name = p.id.uuidString
                 model.scale = SIMD3(repeating:p.scale)
                 model.orientation = simd_quatf(angle:p.angle,axis:[0,0,1])
-                model.generateCollisionShapes(recursive:false)
+                model.collision = CollisionComponent(shapes:[.generateBox(size:[0.56,0.34,0.012])])
                 if let cg = draw(p,small:thermal.rawValue >= 2 || owner.store.prefs.quality == 0),
                    let texture = try? TextureResource.generate(from:cg,options:.init(semantic:.color)) {
                     var material = UnlitMaterial()
@@ -342,7 +395,7 @@ struct RoomView: UIViewRepresentable {
         }
         func draw(_ p: Panel,small: Bool) -> CGImage? {
             let format = UIGraphicsImageRendererFormat()
-            format.scale = small ? 0.5 : 1; format.opaque = true
+            format.scale = small ? 0.75 : 1.5; format.opaque = true
             let rows = owner.store.db.panelData(p)
             let selected = owner.selected == p.id
             let accent = UIColor(Theme.all[owner.store.prefs.theme].accent)
@@ -358,7 +411,7 @@ struct RoomView: UIViewRepresentable {
                     if let image = PagePreviews.cache.object(forKey:p.id as NSUUID) {
                         let scale = min(490 / image.size.width,175 / image.size.height)
                         image.draw(in:CGRect(x:32,y:145,width:image.size.width*scale,height:image.size.height*scale))
-                    } else { line("Focus to browse and play media",180,22,.lightGray) }
+                    } else { line("Double-tap to search or play media",180,22,.lightGray) }
                 } else if rows.isEmpty { line("No matching work",104,25,.lightGray) }
                 for (i,r) in rows.prefix(4).enumerated() {
                     let detail = r.kind.timer ? clockText(r.left(.now)) : owner.store.db.progress(r.id)?.formatted(.percent) ?? r.status.rawValue
@@ -371,16 +424,23 @@ struct RoomView: UIViewRepresentable {
             return owner.panels.first { $0.id.uuidString == name }
         }
         @objc func tap(_ g: UITapGestureRecognizer) { owner.selected = hit(g)?.id }
+        @objc func openPanel(_ g: UITapGestureRecognizer) {
+            guard let panel = hit(g) else { return }
+            owner.selected = panel.id; owner.focus = panel
+        }
         @objc func manipulate(_ g: UIGestureRecognizer) {
             guard let view, adequate else { return }
             if g.state == .began {
-                guard let p = hit(g), !p.locked else { return }
+                let fallback = g is UIPanGestureRecognizer ? nil : owner.panels.first { $0.id == owner.selected && !$0.hidden }
+                guard let p = hit(g) ?? fallback, !p.locked else { return }
                 owner.selected = p.id; gesture = p
             }
             guard var p = gesture, let anchor = anchored[p.id], let model = anchor.children.first else { return }
             if let pan = g as? UIPanGestureRecognizer, let ray = view.ray(through:pan.location(in:view)) {
                 let depth = simd_distance(view.cameraTransform.translation,simd_float4x4(values:p.transform).columns.3.xyzValue)
-                let world = ray.origin + ray.direction * depth
+                let point = ray.origin + ray.direction * depth
+                if g.state == .began { offset = simd_float4x4(values:p.transform).columns.3.xyzValue - point }
+                let world = point + offset
                 var m = simd_float4x4(values:p.transform)
                 m.columns.3 = SIMD4<Float>(world,1); p.transform = m.numbers
                 model.setPosition(world,relativeTo:nil)

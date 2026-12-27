@@ -149,12 +149,12 @@ struct DashboardSettings: View {
                 ForEach(store.prefs.cards,id:\.self) { card in Text(card.rawValue) }
                     .onMove { from,to in store.change { $0.settings.cards.move(fromOffsets:from,toOffset:to) } }
                     .onDelete { offsets in store.change { $0.settings.cards.remove(atOffsets:offsets) } }
-            }
+            }.glassRow()
             Section("Hidden") {
                 ForEach(Card.allCases.filter { !store.prefs.cards.contains($0) },id:\.self) { card in
                     Button(card.rawValue,systemImage:"plus") { store.change { $0.settings.cards.append(card) } }
                 }
-            }
+            }.glassRow()
             Button("Reset layout") { store.change { $0.settings.cards = Card.allCases } }
         }.litPage().environment(\.editMode,.constant(.active)).navigationTitle("Dashboard")
     }
@@ -182,7 +182,7 @@ struct Analytics: View {
                     let seconds = rows.filter { $0.kind == k }.reduce(0.0){ $0+$1.watch.elapsed(.now) }
                     LabeledContent(k.rawValue,value:clockText(seconds))
                 }
-            }
+            }.glassRow()
             Section("Required tasks") {
                 ForEach(store.db.scoped(project).filter { $0.kind == .project }) { r in
                     if let p = store.db.progress(r.id) {
@@ -195,7 +195,7 @@ struct Analytics: View {
                         }
                     } else { Text(r.title + " · No required tasks") }
                 }
-            }
+            }.glassRow()
             ForEach(rows) { RecordLink(r:$0) }
         }.litPage().navigationTitle(annual ? "Annual overview" : "This week")
     }

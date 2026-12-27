@@ -47,4 +47,50 @@ final class WorkflowTests: XCTestCase {
         app.tabBars.buttons["Studio"].tap()
         XCTAssertTrue(app.buttons["item.Project"].firstMatch.waitForExistence(timeout:6))
     }
+
+    @MainActor func testStudioAndStory() throws {
+        let app = XCUIApplication()
+        app.launch()
+        continueAfterFailure = false
+        let tab = app.tabBars.buttons["Studio"]
+        XCTAssertTrue(tab.waitForExistence(timeout:15))
+        tab.tap()
+        let tools = app.buttons["Creative tools"].firstMatch
+        XCTAssertTrue(tools.waitForExistence(timeout:6))
+        tools.tap()
+        let stories = app.buttons["Stories"].firstMatch
+        XCTAssertTrue(stories.waitForExistence(timeout:6))
+        stories.tap()
+        let create = app.buttons["newRecord"].firstMatch
+        XCTAssertTrue(create.waitForExistence(timeout:6))
+        create.tap()
+        let title = app.textFields["title"]
+        XCTAssertTrue(title.waitForExistence(timeout:6))
+        title.tap()
+        title.typeText("Morning light")
+        app.buttons["save"].tap()
+        XCTAssertTrue(app.buttons["item.Story"].firstMatch.waitForExistence(timeout:8))
+    }
+    @MainActor func testUncommittedLockSetup() throws {
+        let app = XCUIApplication()
+        app.launch()
+        continueAfterFailure = false
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout:15))
+        settings.tap()
+        let setup = app.buttons["Set up password"].firstMatch
+        for _ in 0..<5 {
+            if setup.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(setup.isHittable)
+        setup.tap()
+        XCTAssertTrue(app.buttons["4 digits"].waitForExistence(timeout:6))
+        app.buttons["4 digits"].tap()
+        app.buttons["Continue"].tap()
+        for i in 1...4 { app.buttons["digit\(i)"].tap() }
+        XCTAssertTrue(app.staticTexts["Enter again"].waitForExistence(timeout:5))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(setup.waitForExistence(timeout:5))
+    }
 }

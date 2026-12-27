@@ -95,13 +95,13 @@ struct AssistantView: View {
                 Button("Cancel and clear") { speech.stop(); speech.transcript = ""; result = ""; matches = []; reasoning?.cancel() }
                 Text("Start with project, task, note, story, search, remind, complete, render or focus. Set reminder details in the preview. Commands use English keywords.").font(.caption)
                 Button("Preview command") { command() }.disabled(speech.listening || speech.transcript.isEmpty)
-            }
+            }.glassRow()
             Section("Review local work") {
                 Picker("Action",selection:$action) { ForEach(Assistance.allCases,id:\.self) { Text($0.rawValue) } }
                 Button("Review") { review() }
                 if !result.isEmpty { Text(result).textSelection(.enabled) }
                 ForEach(matches,id:\.self) { id in if let r = store.db.get(id) { RecordLink(r:r) } }
-            }
+            }.glassRow()
         }.litPage().navigationTitle("Assistant")
         .task {
             guard !opened else { return }
@@ -209,8 +209,19 @@ struct PreProCommand: AppIntent {
         return .result()
     }
 }
+struct QuickTask: AppIntent {
+    static var title: LocalizedStringResource = "New PrePro task"
+    static var openAppWhenRun: Bool = true
+    @MainActor func perform() async throws -> some IntentResult {
+        let store = Store.shared
+        if store.locked || !store.loaded { store.pending = URL(string:"prepro://capture") }
+        else { store.editing = store.draft(.task) }
+        return .result()
+    }
+}
 struct PreProShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent:QuickTask(),phrases:["New task in \(.applicationName)"],shortTitle:"New task",systemImageName:"checkmark.circle")
         AppShortcut(intent:PreProCommand(),phrases:["Ask \(.applicationName)","Plan with \(.applicationName)"],shortTitle:"Ask PrePro",systemImageName:"waveform")
     }
 }

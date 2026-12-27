@@ -31,7 +31,8 @@ struct Library: Codable, Equatable {
               (1...5).contains(settings.years), (1...15).contains(settings.panelLimit),
               (40...400).contains(settings.wpm), panels.count <= settings.panelLimit,
               Set(panels.map(\.id)).count == panels.count else { throw Issue("Unsupported version, duplicate IDs or invalid preferences.") }
-        guard (0...23).contains(settings.workStart), (1...24).contains(settings.workEnd),
+        guard (0...3).contains(settings.textScale ?? 1), (0...2).contains(settings.fontStyle ?? 0),
+              (0...2).contains(settings.cameraPreference ?? 0), (0...23).contains(settings.workStart), (1...24).contains(settings.workEnd),
               settings.workStart < settings.workEnd, (1...60).contains(settings.timeout),
               (1...365).contains(settings.recurrence), (0...1).contains(settings.quality),
               (1...240).contains(settings.fps), (0.25...3600).contains(settings.seconds), (0...500).contains(settings.buffer),

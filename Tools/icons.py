@@ -11,7 +11,26 @@ colors = ["141836 415ef8 87ffe2","151718 30383e efbd72","180d23 ab2857 ffbe70","
           "04283e 157f9c fcf185","162541 824cf8 f997dc","1b112e 8540a6 febc54","050505 272728 ededed"]
 # Distinct silhouettes, shared geometry and palette treatment.
 marks = [
-'<path d="M31 77V25h24a17 17 0 0 1 0 34H44"/><path fill="ACC" stroke="none" d="M46 33l16 9-16 9z"/>',
+'''<defs>
+<radialGradient id="night" cx=".25" cy=".05" r="1.18"><stop stop-color="#244280"/><stop offset=".6" stop-color="#0c183d"/><stop offset="1" stop-color="#090b24"/></radialGradient>
+<linearGradient id="edge" x1="0" y1="0" x2=".74" y2="1"><stop stop-color="#f8feff"/><stop offset=".42" stop-color="#6dfaff"/><stop offset="1" stop-color="#be8aff"/></linearGradient>
+<linearGradient id="lens" x1="0" x2=".94" y1="0" y2="1"><stop stop-color="#22e6ee"/><stop offset=".44" stop-color="#0876ff"/><stop offset=".76" stop-color="#5640e3"/><stop offset="1" stop-color="#ad65ed"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a0ffff"/><stop offset=".5" stop-color="#91cdff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity=".45"/></linearGradient>
+<linearGradient id="slate" x1=".25" y1="0" x2=".6" y2="1"><stop stop-color="#a7fcff"/><stop offset="1" stop-color="#19b5f6"/></linearGradient>
+</defs>
+<g stroke="none">
+<rect width="100" height="100" fill="url(#night)"/>
+<rect x="23" y="33" width="61" height="49" rx="11" fill="#aa4aea" transform="rotate(11 53 57)"/>
+<rect x="19" y="32" width="63" height="49" rx="11" fill="url(#lens)" stroke="url(#edge)" stroke-width="1.4"/>
+<path d="M20 49v18q0 13 12 13h38q9 0 11-8C56 83 41 54 20 49z" fill="url(#rim)" opacity=".42"/>
+<path d="M19 43h63v2H19z" fill="#0a3173" opacity=".6"/>
+<g transform="rotate(-12 19 34)">
+<path d="M19 34V29Q19 21 27 21H74Q82 21 82 29V34Z" fill="url(#slate)" stroke="#d0ffff" stroke-width="1.2"/>
+<path d="M28 34l9-13h9l-9 13zm18 0l9-13h9l-9 13zm18 0l9-13q5 0 7 3l-7 10z" fill="#112d68"/>
+</g>
+<path d="M43 52Q43 49 46 50L63 60Q66 62 63 64L46 74Q43 75 43 72Z" fill="#172679" opacity=".42"/>
+<path d="M43 51Q43 48 46 49L63 59Q66 61 63 63L46 73Q43 74 43 71Z" fill="#fff"/>
+</g>''',
 '<rect x="21" y="33" width="58" height="42" rx="6"/><path d="M21 32L76 20M39 29l-7-9M59 25l-7-9"/><path stroke="ACC" d="M35 54l10 10 20-20"/>',
 '<circle cx="50" cy="50" r="30"/><circle stroke="ACC" cx="50" cy="50" r="14"/><path d="M50 12v14M50 74v14M12 50h14M74 50h14"/>',
 '<path d="M21 44v-19h19m20 0h19v19m0 12v19H60m-20 0H21V56"/><path stroke="ACC" d="M43 37l19 13-19 13z"/>',

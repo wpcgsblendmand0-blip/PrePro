@@ -38,41 +38,88 @@ struct TileView: View {
     }
     var body: some View {
         let data = rows
-        let small = family == .accessoryRectangular
-        let count = small ? 1 : family == .systemLarge ? 5 : family == .systemMedium ? 2 : 1
-        VStack(alignment:.leading,spacing:4) {
-            Text(tile.rawValue).font(.caption.bold()).foregroundStyle(.secondary)
-            if tile == .quick { Label("New task",systemImage:"plus.circle").font(.headline) }
-            else if entry.snapshot == nil { Text("Open PrePro to sync").font(.caption) }
-            else if entry.snapshot?.hidden == true { Label("Private",systemImage:"lock").font(.caption) }
-            else if data.isEmpty { Text("No matching work").font(.caption) }
-            else {
-                if tile == .week { Text("\(data.count) updated").font(.headline) }
-                ForEach(data.prefix(count)) { r in
+        let compact = family == .accessoryRectangular
+        let limit = compact ? 1 : family == .systemLarge ? 4 : family == .systemMedium ? 2 : 1
+        let first = data.first
+        let hidden = entry.snapshot?.hidden == true
+        let target = tile == .quick ? "prepro://capture" : first.map { "prepro://item/"+$0.id.uuidString } ?? "prepro://home"
+        Group {
+            if family == .accessoryCircular {
+                ZStack {
+                    AccessoryWidgetBackground()
+                    if let r = first,let fraction = ratio(r) {
+                        Gauge(value:fraction) { Image(systemName:tile.symbol) }.gaugeStyle(.accessoryCircularCapacity)
+                    } else {
+                        Image(systemName:hidden && tile != .quick ? "lock.fill" : tile.symbol).font(.title2)
+                    }
+                }.widgetAccentable().accessibilityLabel(tile.rawValue)
+            } else if family == .accessoryInline {
+                Label(hidden || first == nil ? tile.rawValue : first!.title,systemImage:tile.symbol)
+            } else if compact {
+                VStack(alignment:.leading,spacing:1) {
+                    Label(tile.rawValue,systemImage:tile.symbol).font(.caption.bold()).widgetAccentable()
+                    Text(hidden ? "Private" : first?.title ?? (tile == .quick ? "New task" : "Open PrePro")).font(.headline).lineLimit(1)
+                    if let r = first,!hidden { timing(r) }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            } else {
+                VStack(alignment:.leading,spacing:7) {
                     HStack {
-                        VStack(alignment:.leading) {
-                            Text(r.title).lineLimit(1).font(.subheadline.weight(.medium))
-                            if tile == .progress, let value = library.progress(r.id) { ProgressView(value:value).accessibilityLabel("Task completion") }
-                            else if let end = r.eta ?? r.due, tile == .render || tile == .focus || tile == .deadline {
-                                if end > entry.date { Text(timerInterval:entry.date...end,countsDown:true).monospacedDigit().font(.caption) }
-                                else { Text(r.kind.timer ? "Awaiting confirmation" : "Due").font(.caption) }
-                            } else if tile == .calendar, let d = r.start ?? r.due { Text(d,style:.date).font(.caption) }
-                            else { Text(r.status.rawValue).font(.caption).lineLimit(1) }
-                        }
+                        Image(systemName:tile.symbol).foregroundStyle(.white).font(.headline)
+                            .frame(width:32,height:32).background(tile.tint.gradient,in:Circle()).widgetAccentable()
+                        Text(tile.rawValue).font(.subheadline.bold()).lineLimit(2).minimumScaleFactor(0.78)
+                        Spacer(minLength:0)
+                    }
+                    if tile == .quick {
                         Spacer()
-                        if r.kind.taskLike && !r.status.closed && !small {
-                            Button(intent:UpdateWork(r,.done)) { Image(systemName:"checkmark") }.accessibilityLabel("Complete \(r.title)")
-                        } else if r.kind == .focus && [.running,.paused].contains(r.status) && !small {
-                            Button(intent:UpdateWork(r,r.status == .running ? .paused : .running)) {
-                                Image(systemName:r.status == .running ? "pause" : "play")
-                            }.accessibilityLabel(r.status == .running ? "Pause focus" : "Resume focus")
+                        Label("New task",systemImage:"plus").font(.title3.bold())
+                    } else if entry.snapshot == nil { Text("Open PrePro to sync").font(.subheadline) }
+                    else if hidden { Label("Private",systemImage:"lock.fill").font(.subheadline) }
+                    else if data.isEmpty { Text("Nothing scheduled").font(.subheadline).foregroundStyle(.secondary) }
+                    else {
+                        if (tile == .week || tile == .dashboard) && family != .systemSmall {
+                            Text("\(data.count) "+(tile == .week ? "updates" : "to review")).font(.title2.bold())
+                        }
+                        ForEach(data.prefix(limit)) { r in
+                            HStack(spacing:6) {
+                                VStack(alignment:.leading,spacing:5) {
+                                    Text(r.title).lineLimit(1).font(.headline)
+                                    if let p = ratio(r) { ProgressView(value:p).tint(tile.tint).accessibilityLabel("Progress") }
+                                    timing(r)
+                                }
+                                Spacer(minLength:0)
+                                if r.kind.taskLike && !r.status.closed {
+                                    Button(intent:UpdateWork(r,.done)) { Image(systemName:"checkmark") }.tint(tile.tint).accessibilityLabel("Complete \(r.title)")
+                                } else if r.kind == .focus && [.running,.paused].contains(r.status) {
+                                    Button(intent:UpdateWork(r,r.status == .running ? .paused : .running)) {
+                                        Image(systemName:r.status == .running ? "pause.fill" : "play.fill")
+                                    }.tint(tile.tint).accessibilityLabel(r.status == .running ? "Pause focus" : "Resume focus")
+                                }
+                            }
                         }
                     }
-                }
+                    Spacer(minLength:0)
+                }.frame(maxWidth:.infinity,alignment:.leading)
             }
-        }.frame(maxWidth:.infinity,alignment:.leading).privacySensitive()
-        .containerBackground(.fill.tertiary,for:.widget)
-        .widgetURL(URL(string:tile == .quick ? "prepro://capture" : data.first.map { "prepro://item/"+$0.id.uuidString } ?? "prepro://home"))
+        }.privacySensitive().widgetURL(URL(string:target))
+        .containerBackground(for:.widget) {
+            ZStack(alignment:.bottomTrailing) {
+                LinearGradient(colors:[tile.tint.opacity(0.31),tile.tint.opacity(0.05)],startPoint:.topLeading,endPoint:.bottomTrailing)
+                Image(systemName:tile.symbol).font(.system(size:80,weight:.bold)).foregroundStyle(tile.tint.opacity(0.09)).offset(x:15,y:12)
+            }
+        }
+    }
+    func ratio(_ r:Record) -> Double? {
+        if r.kind == .project { return library.progress(r.id) }
+        if r.kind.timer { return r.fraction(entry.date) }
+        return nil
+    }
+    @ViewBuilder func timing(_ r:Record) -> some View {
+        if let end = r.eta ?? r.due, tile == .render || tile == .focus || tile == .deadline {
+            if end > entry.date { Text(timerInterval:entry.date...end,countsDown:true).font(.caption).monospacedDigit() }
+            else { Text(r.kind.timer ? "Check session" : "Due").font(.caption) }
+        } else if let d = r.start ?? r.due,tile == .calendar || tile == .soon || tile == .next {
+            Text(d,style:.date).font(.caption)
+        } else { Text(r.status.rawValue).font(.caption).lineLimit(1) }
     }
 }
 protocol TileWidget: Widget { var type: Tile { get } }
@@ -96,7 +143,7 @@ extension TileWidget {
         AppIntentConfiguration(kind:"PrePro."+type.rawValue.replacingOccurrences(of:" ",with:""),intent:WidgetFilter.self,provider:Provider()) { entry in
             TileView(tile:type,entry:entry)
         }.configurationDisplayName(Text(type.rawValue)).description("From your local PrePro workspace.")
-        .supportedFamilies([.systemSmall,.systemMedium,.systemLarge,.accessoryRectangular])
+        .supportedFamilies([.systemSmall,.systemMedium,.systemLarge,.accessoryRectangular,.accessoryCircular,.accessoryInline])
     }
 }
 struct SessionWidget: Widget {

@@ -88,7 +88,7 @@ extension Store {
             }
         }
         try Task.checkCancellation()
-        await live(db,privateMode:privateMode || db.settings.privateWidgets,active:active)
+        try await live(db,privateMode:privateMode || !(db.settings.showLive ?? !db.settings.privateWidgets),active:active)
         try Task.checkCancellation()
         await index(db,privateMode:privateMode)
         try Task.checkCancellation()
@@ -117,7 +117,7 @@ extension Store {
             _ = try await manager.schedule(id:r.id,configuration:config)
         }
     }
-    static func live(_ db: Library, privateMode: Bool, active: Bool) async {
+    static func live(_ db: Library, privateMode: Bool, active: Bool) async throws {
         let rows = db.active.filter { r in
             !privateMode && r.kind.timer && r.status == .running && r.left(.now) <= 8*3600 && (r.watch.since ?? .distantFuture) <= .now
         }.prefix(3)
@@ -131,7 +131,7 @@ extension Store {
             let content = ActivityContent(state:SessionAttributes.ContentState(end:eta,status:r.kind == .render ? "Estimate" : "Focus"),staleDate:eta)
             if let a = running.first(where:{ $0.attributes.id == r.id }) { await a.update(content) }
             else if active {
-                _ = try? Activity.request(attributes:SessionAttributes(id:r.id,title:r.title,symbol:r.symbol),content:content,pushType:nil)
+                _ = try Activity.request(attributes:SessionAttributes(id:r.id,title:r.title,symbol:r.symbol),content:content,pushType:nil)
             }
         }
     }
@@ -151,25 +151,43 @@ extension Store {
 struct NotificationSettings: View {
     @Environment(Store.self) var store
     @State private var permission = "Checking"
+    @State private var lockScreen = ""
+    @State private var queued = 0
+    @Environment(\.scenePhase) var phase
     @Environment(\.openURL) var open
     var body: some View {
         Form {
             Section("Permissions") {
                 LabeledContent("Notifications",value:permission)
-                Button("Request notification access") {
+                LabeledContent("Lock Screen",value:lockScreen)
+                LabeledContent("Scheduled",value:String(queued))
+                Text("When you first enable alerts, PrePro turns on tasks, deadlines, milestones, renders and focus. Customize each below.").font(.subheadline)
+                Button("Enable notifications") {
                     Task {
-                        do { _ = try await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound,.badge]); await check(); store.publish() }
+                        do {
+                            let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound,.badge])
+                            if allowed && store.prefs.notices.isEmpty {
+                                store.change { db in
+                                    for n in [Notice.task,.recurring,.deadline,.render,.confirmation,.focus,.milestone] {
+                                        db.settings.notices[n.rawValue] = NoticeRule(enabled:true)
+                                    }
+                                }
+                            }
+                            await check(); store.publish()
+                        }
                         catch { store.error = error.localizedDescription }
                     }
                 }
                 LabeledContent("Alarms",value:String(describing:AlarmManager.shared.authorizationState))
                 Button("Open iPhone Settings") { if let url = URL(string:UIApplication.openSettingsURLString) { open(url) } }
                 Text("Alarms are requested only for marked reminders. Up to 48 notifications are queued over the next 30 days. Open PrePro to refresh. Delivery is controlled by iOS.")
-            }
+            }.glassRow()
             ForEach(Notice.allCases,id:\.self) { kind in
                 let rule = Binding(get:{ store.prefs.rule(kind) },set:{ new in store.change { $0.settings.notices[kind.rawValue] = new } })
-                DisclosureGroup(kind.rawValue.capitalized) {
-                    Toggle("Enabled",isOn:rule.enabled)
+                Section {
+                    Toggle(kind.rawValue.capitalized,isOn:rule.enabled)
+                    if rule.wrappedValue.enabled {
+                        DisclosureGroup("Delivery options") {
                     Toggle("Sound",isOn:rule.sound)
                     Toggle("Active priority",isOn:rule.important)
                     if [.weekly,.morning,.evening,.overdue].contains(kind) {
@@ -179,12 +197,22 @@ struct NotificationSettings: View {
                     if kind != .render {
                         Stepper("Repeat · \(rule.wrappedValue.repeatMinutes) min · 0 off",value:rule.repeatMinutes,in:0...1440,step:15)
                     }
-                }
+                        }
+                    }
+                }.glassRow()
             }
-        }.navigationTitle("Reminders").task { await check() }
+        }.litPage().navigationTitle("Reminders").task(id:phase) { await check() }
+        .task(id:store.signal) {
+            do { try await Task.sleep(for:.seconds(1)) } catch { return }
+            await check()
+        }
     }
     func check() async {
-        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        queued = await center.pendingNotificationRequests().count
+        lockScreen = settings.lockScreenSetting == .enabled ? "Enabled" : "Check iPhone Settings"
+        switch settings.authorizationStatus {
         case .authorized,.provisional,.ephemeral: permission = "Allowed"
         case .denied: permission = "Denied"
         default: permission = "Not requested"
