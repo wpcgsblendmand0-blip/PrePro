@@ -54,6 +54,9 @@ struct Root: View {
             }
         }
         .tint(theme.accent).preferredColorScheme(theme.mode)
+        .environment(\.studioInk,theme.accent)
+        .fontDesign(store.prefs.typeface)
+        .dynamicTypeSize(store.prefs.minimumSize...)
         .transaction { if lowMotion || store.prefs.reduceMotion { $0.disablesAnimations = true } }
         .overlay { if phase != .active { Color(uiColor:.systemBackground).ignoresSafeArea().overlay(Image(systemName:"lock.fill").font(.largeTitle)) } }
         .task { if !store.loaded { store.load() }; route() }
@@ -87,70 +90,22 @@ struct Root: View {
 }
 struct Shell: View {
     @Environment(Store.self) var store
-    @Environment(\.accessibilityReduceTransparency) var opaque
-    @State private var visited: Set<Page> = [.home]
-    @State private var generation = [Page:Int]()
     var body: some View {
-        ZStack {
-            ForEach(Page.allCases,id:\.self) { p in
-                if visited.contains(p) || p == store.page {
-                    NavigationStack {
-                        Group {
-                            switch p {
-                            case .home: Home()
-                            case .projects: Records(kind:.project)
-                            case .studio: Studio()
-                            case .planner: Planner()
-                            case .ar: SpatialView()
-                            case .settings: SettingsView()
-                            }
-                        }.background(StackPop(token:p == store.page ? generation[p, default:0] : -1))
-                    }.zIndex(p == store.page ? 1 : 0).opacity(p == store.page ? 1 : 0).allowsHitTesting(p == store.page).accessibilityHidden(p != store.page)
-                }
+        @Bindable var state = store
+        TabView(selection:$state.page) {
+            Tab("Home",systemImage:"house.fill",value:Page.home) { NavigationStack { Home() } }
+            Tab("Studio",systemImage:"movieclapper.fill",value:Page.studio) {
+                NavigationStack { Records(kind:.project,title:"Studio",hub:true) }
             }
-        }.safeAreaInset(edge:.bottom,spacing:0) {
-            GeometryReader { geo in
-                HStack(spacing:0) {
-                    ForEach(Page.allCases,id:\.self) { p in
-                        Button {
-                            if p == store.page { generation[p, default:0] += 1 }
-                            store.page = p
-                        } label: {
-                            VStack(spacing:3) {
-                                Image(systemName:p.icon).font(.system(size:18,weight:.medium))
-                                Text(p.rawValue).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.65)
-                            }.frame(maxWidth:.infinity,minHeight:52).contentShape(Rectangle())
-                                .background(p == store.page ? Color.accentColor.opacity(0.18) : Color.clear,in:Capsule())
-                        }.buttonStyle(.plain).foregroundStyle(p == store.page ? Color.accentColor : .primary)
-                        .accessibilityLabel(p.rawValue).accessibilityIdentifier("tab."+p.rawValue)
-                        .accessibilityAddTraits(p == store.page ? .isSelected : [])
-                    }
-                }.padding(4).background(opaque ? Color(uiColor:.systemBackground) : .clear,in:Capsule()).glassEffect()
-                .simultaneousGesture(DragGesture(minimumDistance:12).onChanged { value in
-                    let i = min(5,max(0,Int(value.location.x*6/max(1,geo.size.width))))
-                    store.page = Page.allCases[i]
-                })
-            }.frame(height:60).padding(.horizontal,10).padding(.bottom,4)
+            Tab("Planner",systemImage:"calendar",value:Page.planner) { NavigationStack { Planner() } }
+            Tab("AR",systemImage:"viewfinder",value:Page.ar) { NavigationStack { SpatialView() } }
+            Tab("Settings",systemImage:"gearshape.fill",value:Page.settings) { NavigationStack { SettingsView() } }
         }
-        .onChange(of:store.page) { _,page in visited.insert(page); UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil) }
+        .tabBarMinimizeBehavior(.never)
+        .onChange(of:store.page) { _,_ in
+            store.lastTouch = .now
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
+        }
         .sensoryFeedback(.selection,trigger:store.page)
-    }
-}
-private struct StackPop: UIViewControllerRepresentable {
-    var token: Int
-    func makeUIViewController(context: Context) -> Controller { Controller() }
-    func updateUIViewController(_ vc: Controller, context: Context) {
-        guard token >= 0, vc.applied != token else { return }
-        let first = vc.applied == nil
-        vc.applied = token
-        if !first { vc.navigationController?.popToRootViewController(animated:false) }
-    }
-    final class Controller: UIViewController {
-        var applied: Int?
-        override func viewDidLoad() {
-            super.viewDidLoad()
-            view.isUserInteractionEnabled = false
-            view.backgroundColor = .clear
-        }
     }
 }

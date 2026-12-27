@@ -23,6 +23,7 @@ struct Credential: Codable {
     var salt: Data
     var verifier: Data
     var face: Bool
+    var length: Int?
     var failures = 0
     var retry = Date.distantPast
     static func derive(_ password: String, salt: Data) async throws -> Data {
@@ -64,11 +65,10 @@ struct Credential: Codable {
 }
 
 enum Page: String, CaseIterable, Hashable {
-    case home = "Home", projects = "Projects", studio = "Studio", planner = "Planner", ar = "AR", settings = "Settings"
+    case home = "Home", studio = "Studio", planner = "Planner", ar = "AR", settings = "Settings"
     var icon: String {
         switch self {
         case .home: return "house"
-        case .projects: return "folder"
         case .studio: return "film"
         case .planner: return "calendar"
         case .ar: return "viewfinder"
@@ -81,6 +81,7 @@ enum Page: String, CaseIterable, Hashable {
     static let shared = Store()
     var db = Library()
     var page = Page.home
+    var voiceRequest: String?
     var error: String?
     var loadError: String?
     var locked = true
@@ -179,10 +180,10 @@ enum Page: String, CaseIterable, Hashable {
     func setLock(_ pin: String?, face: Bool) async throws {
         var c: Credential?
         if let pin {
-            guard pin.count >= 6 else { throw Issue("Use at least six characters.") }
+            guard [4,6].contains(pin.count), pin.allSatisfy(\.isNumber) else { throw Issue("Choose four or six digits.") }
             var salt = [UInt8](repeating:0,count:32)
             guard SecRandomCopyBytes(kSecRandomDefault,32,&salt) == errSecSuccess else { throw Issue("Cannot create salt.") }
-            c = Credential(salt:Data(salt),verifier:try await Credential.derive(pin,salt:Data(salt)),face:face)
+            c = Credential(salt:Data(salt),verifier:try await Credential.derive(pin,salt:Data(salt)),face:face,length:pin.count)
         }
         try Credential.write(c); credential = c; publish()
     }

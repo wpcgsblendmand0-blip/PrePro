@@ -13,12 +13,14 @@ final class WorkflowTests: XCTestCase {
     @MainActor func testDestinationsAndCreation() throws {
         let app = XCUIApplication()
         app.launch()
-        for page in ["Home","Studio","Planner","Settings","Projects"] {
-            let button = app.buttons["tab."+page]
+        for page in ["Home","Planner","Settings","Studio"] {
+            let button = app.tabBars.buttons[page]
             XCTAssertTrue(button.waitForExistence(timeout:15)); button.tap()
         }
         let add = app.buttons["newRecord"]
         XCTAssertTrue(add.waitForExistence(timeout:5)); add.tap()
+        let projectChoice = app.buttons["createProject"].firstMatch
+        if projectChoice.waitForExistence(timeout:3) { projectChoice.tap() } else { app.buttons["Project"].firstMatch.tap() }
         let title = app.textFields["title"]
         guard title.waitForExistence(timeout:8) else { XCTFail(app.debugDescription); return }
         title.tap(); title.typeText("First film")
@@ -37,12 +39,12 @@ final class WorkflowTests: XCTestCase {
             control.tap()
         }
         XCTAssertTrue(app.buttons["Restart"].waitForExistence(timeout:5))
-        app.buttons["tab.AR"].tap()
-        XCTAssertTrue(app.buttons["tab.Home"].waitForExistence(timeout:5))
-        app.buttons["tab.Home"].tap()
+        app.tabBars.buttons["AR"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout:5))
+        app.tabBars.buttons["Home"].tap()
         app.terminate(); app.launch()
-        XCTAssertTrue(app.buttons["tab.Home"].waitForExistence(timeout:10))
-        app.buttons["tab.Projects"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout:10))
+        app.tabBars.buttons["Studio"].tap()
         XCTAssertTrue(app.buttons["item.Project"].firstMatch.waitForExistence(timeout:6))
     }
 }

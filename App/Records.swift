@@ -17,7 +17,7 @@ struct TimerInfo: View {
                 if r.kind == .render, let result = try? r.render.estimate() {
                     Text("\(r.render.completed) reported / \(result.total) frames  ·  \(r.render.seconds.formatted()) s/frame")
                 }
-            }.font(.caption).foregroundStyle(.secondary)
+            }.font(.subheadline).foregroundStyle(.secondary)
         }
     }
 }
@@ -25,10 +25,10 @@ struct RecordRow: View {
     @Environment(Store.self) var store
     var r: Record
     var body: some View {
-        VStack(alignment:.leading,spacing:7) {
+        VStack(alignment:.leading,spacing:12) {
             HStack {
-                Image(systemName:r.symbol).foregroundStyle(r.color == 0 ? Color.accentColor : Theme.all[r.color].accent)
-                Text(r.title).font(.headline).lineLimit(2)
+                Mark(name:r.symbol,color:r.color == 0 ? r.kind.hue : Theme.all[r.color].accent)
+                Text(r.title).font(.title3.bold()).lineLimit(2)
                 if r.pinned { Image(systemName:"pin.fill").accessibilityLabel("Pinned") }
                 if r.favorite { Image(systemName:"star.fill").accessibilityLabel("Favorite") }
                 Spacer()
@@ -37,11 +37,11 @@ struct RecordRow: View {
             if r.kind.timer { TimerInfo(r:r) }
             else {
                 Text([r.kind.rawValue,r.status.rawValue,r.due?.formatted()].compactMap{$0}.joined(separator:"  ·  "))
-                    .font(.caption).foregroundStyle(r.overdue(.now) ? Color.red : .secondary)
+                    .font(.subheadline).foregroundStyle(r.overdue(.now) ? Color.red : .secondary)
             }
             if r.kind == .project {
-                if let value = store.db.progress(r.id) { ProgressView(value:value).accessibilityLabel("Required work") }
-                else { Text("No required tasks").font(.caption).foregroundStyle(.secondary) }
+                if let value = store.db.progress(r.id) { WorkMeter(project:r.id,value:value) }
+                else { Text("No required tasks").font(.subheadline).foregroundStyle(.secondary) }
                 ForEach(store.db.active.filter { $0.project == r.id && $0.kind == .render && !$0.status.closed }) { job in
                     Label(job.title,systemImage:"cube").font(.subheadline)
                     TimerInfo(r:job)
@@ -56,6 +56,7 @@ struct RecordLink: View {
     var body: some View {
         NavigationLink { Detail(id:r.id) } label: { RecordRow(r:r) }
             .accessibilityIdentifier("item." + r.kind.rawValue)
+            .glassRow(r.kind.hue)
             .contextMenu {
                 if r.deleted == nil && r.kind != .version {
                     Button(r.pinned ? "Unpin" : "Pin",systemImage:"pin") { var copy = r; copy.pinned.toggle(); _ = store.save(copy) }
@@ -88,7 +89,7 @@ struct EventList: View {
                 if let plan = e.plan, let estimate = try? plan.estimate() {
                     Text("\(plan.completed)/\(estimate.total) · \(plan.seconds.formatted()) s/frame · \(clockText(estimate.duration))")
                 }
-                Text(e.date.formatted()).font(.caption).foregroundStyle(.secondary)
+                Text(e.date.formatted()).font(.subheadline).foregroundStyle(.secondary)
             }
         }.overlay { if events.isEmpty { ContentUnavailableView("No activity",systemImage:"clock") } }.navigationTitle("Activity")
     }
@@ -105,14 +106,14 @@ struct Detail: View {
         Group {
             if let r = store.db.get(id) {
                 List {
-                    Section("Overview") { RecordRow(r:r) }
+                    Section("Overview") { RecordRow(r:r).glassRow(r.kind.hue) }
                     if r.deleted != nil {
                         Button("Restore") { store.change { $0.restore(id) } }
                         Button("Permanently delete",role:.destructive) { destructive = "Delete forever" }
                     } else {
                         if !r.body.isEmpty { Text(r.body).textSelection(.enabled) }
                         if !r.notes.isEmpty { Text(r.notes).foregroundStyle(.secondary).textSelection(.enabled) }
-                        if !r.tags.isEmpty { Text(r.tags).font(.caption) }
+                        if !r.tags.isEmpty { Text(r.tags).font(.subheadline) }
                         if r.kind == .link { NavigationLink("Open browser") { Browser(address:r.url) } }
                         if r.kind == .project { project(r) }
                         if r.kind.timer { timer(r) }
@@ -140,7 +141,7 @@ struct Detail: View {
                             }
                         }
                     }
-                }.navigationTitle(r.title).navigationBarTitleDisplayMode(.inline)
+                }.litPage().navigationTitle(r.title).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if r.kind == .project && r.deleted == nil {
                         ToolbarItem { Button("New render",systemImage:"cube") { editor = store.draft(.render,project:id) }.accessibilityIdentifier("render") }
@@ -179,9 +180,9 @@ struct Detail: View {
         Section("Production") {
             ForEach(Kind.allCases.filter { ![.project,.version,.template].contains($0) }) { kind in
                 NavigationLink { Records(kind:kind,project:id) } label: {
-                    LabeledContent(kind == .render ? "Render manager" : kind.rawValue,
+                    LabeledContent(kind == .render ? "Render manager" : kind.collection,
                                    value:String(store.db.active.filter { $0.project == id && $0.kind == kind }.count))
-                }
+                }.glassRow(kind.hue)
             }
             NavigationLink("Analytics") { Analytics(project:id) }
             Button("Archive") { var copy = r; copy.status = .archived; _ = store.save(copy) }.disabled(r.status == .archived)
@@ -239,7 +240,10 @@ struct Records: View {
     var project: UUID?
     var card: Card?
     var title: String?
+    var hub = false
     @State var scope = Scope.all
+    @State private var showStudio = false
+    @State private var filters = false
     @State private var search = ""
     @State private var category = ""
     @State private var order = "Recent"
@@ -276,62 +280,97 @@ struct Records: View {
     }
     var body: some View {
         let results = rows
-        List {
-            if card == nil {
-                ScrollView(.horizontal,showsIndicators:false) {
-                    HStack {
-                        ForEach(Scope.allCases,id:\.self) { s in
-                            Button(s.rawValue) { scope = s; selected.removeAll() }.buttonStyle(.bordered)
-                                .tint(s == scope ? Color.accentColor : .secondary)
-                        }
-                    }.padding(4).glassEffect()
-                }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-            }
-            if selecting {
-                Button("Select results") { selected = Set(results.map(\.id)) }
-                Button("Actions · \(selected.count)") { bulk = true }.disabled(selected.isEmpty)
-            }
-            if results.isEmpty { ContentUnavailableView("No matching work",systemImage:kind?.symbol ?? "magnifyingglass") }
-            if layout == "Board" && !selecting {
-                ForEach(Status.allCases,id:\.self) { state in
-                    let group = results.filter { $0.status == state }
-                    if !group.isEmpty { Section(state.rawValue) { ForEach(group) { RecordLink(r:$0) } } }
+        ScrollView {
+            LazyVStack(alignment:.leading,spacing:16) {
+                if card == nil {
+                    GlassChoices(names:Scope.allCases.map(\.rawValue),index:Binding(
+                        get:{ Scope.allCases.firstIndex(of:scope) ?? 0 },
+                        set:{ scope = Scope.allCases[$0]; selected.removeAll() }))
                 }
-            } else {
-                ForEach(results) { r in
-                    if selecting {
-                        Button { if !selected.insert(r.id).inserted { selected.remove(r.id) } } label: {
-                            Label(r.title,systemImage:selected.contains(r.id) ? "checkmark.circle.fill" : "circle")
+                if selecting {
+                    HStack {
+                        Button("Select all") { selected = Set(results.map(\.id)) }
+                        Spacer()
+                        Button("Actions · \(selected.count)") { bulk = true }.disabled(selected.isEmpty)
+                    }.buttonStyle(.glass)
+                }
+                if hub && scope != .deleted {
+                    Portal("Creative tools","movieclapper.fill",.indigo,"Stories, scripts, shots and more") { Studio() }
+                }
+                if hub { GroupTitle(scope == .all ? "Projects" : scope.rawValue) }
+                if results.isEmpty {
+                    VStack(spacing:14) {
+                        Image(systemName:kind?.symbol ?? "magnifyingglass").font(.largeTitle).foregroundStyle(.tint)
+                        Text(hub && scope == .all && search.isEmpty ? "Your first project" : "No matching work").font(.title3.bold())
+                        if hub && scope == .all && search.isEmpty {
+                            Text("Plan a shoot, a story or a render.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            Button("Create project",systemImage:"plus") { create(.project) }.buttonStyle(.glassProminent)
+                        } else if card == nil {
+                            Button("Clear filters") { clear(); scope = .all; search = "" }.buttonStyle(.glass)
                         }
-                    } else {
-                        if layout == "Timeline" { Text((r.start ?? r.due ?? r.created).formatted()).font(.caption) }
-                        RecordLink(r:r)
+                    }.padding(24).frame(maxWidth:.infinity).crystal()
+                }
+                if layout == "Board" && !selecting {
+                    ForEach(Status.allCases,id:\.self) { state in
+                        let group = results.filter { $0.status == state }
+                        if !group.isEmpty {
+                            GroupTitle(state.rawValue)
+                            ForEach(group) { item($0) }
+                        }
+                    }
+                } else {
+                    ForEach(results) { r in
+                        if selecting {
+                            Button { if !selected.insert(r.id).inserted { selected.remove(r.id) } } label: {
+                                Label(r.title,systemImage:selected.contains(r.id) ? "checkmark.circle.fill" : "circle")
+                                    .frame(maxWidth:.infinity,alignment:.leading).padding(10)
+                            }.buttonStyle(.glass)
+                        } else {
+                            if layout == "Timeline" { Text((r.start ?? r.due ?? r.created).formatted()).font(.subheadline.bold()) }
+                            item(r)
+                        }
                     }
                 }
-            }
-            if scope == .history { NavigationLink("Activity timeline") { EventList(id:project) } }
-            DisclosureGroup("Filters") {
-                TextField("Category",text:$category)
-                OptionalDate("Date",$date)
-                Picker("Status",selection:$status) {
-                    Text("Any").tag(nil as Status?)
-                    ForEach(Status.allCases,id:\.self) { Text($0.rawValue).tag(Optional($0)) }
-                }
-                Picker("Priority",selection:$priority) {
-                    Text("Any").tag(-1)
-                    ForEach(0..<4,id:\.self) { Text(["Low","Normal","High","Urgent"][$0]).tag($0) }
-                }
-            }
-        }.navigationTitle(title ?? card?.rawValue ?? (kind == .project ? "Projects" : kind?.rawValue ?? "Search"))
-        .searchable(text:$search)
+                if scope == .history { Portal("Activity timeline","clock.arrow.circlepath",.blue) { EventList(id:project) } }
+            }.padding(.horizontal,18).padding(.vertical,8)
+        }.background(CanvasLight()).navigationTitle(title ?? card?.rawValue ?? kind?.collection ?? "Search")
+        .searchable(text:$search,prompt:"Search titles, notes or tags")
+        .navigationDestination(isPresented:$showStudio) { Studio() }
         .toolbar {
-            ToolbarItem { Menu("View options",systemImage:"slider.horizontal.3") {
-                Picker("Sort",selection:$order) { ForEach(["Recent","Latest","Oldest","Scene order"],id:\.self) { Text($0) } }
-                Picker("View",selection:$layout) { ForEach(["List","Board","Timeline"],id:\.self) { Text($0) } }
-                Button(selecting ? "Finish selection" : "Select") { selecting.toggle(); selected = [] }
-            } }
-            if let kind, kind != .version && scope != .deleted {
-                ToolbarItem { Button("New \(kind.rawValue)",systemImage:"plus") { store.editing = store.draft(kind,project:project) }.accessibilityIdentifier("newRecord") }
+            ToolbarItem { Button("Filters",systemImage:"slider.horizontal.3") { filters = true } }
+            if hub {
+                ToolbarItem {
+                    Menu {
+                        Button("Project",systemImage:"folder.badge.plus") { create(.project) }.accessibilityIdentifier("createProject")
+                        Button("Studio",systemImage:"movieclapper") { showStudio = true }.accessibilityIdentifier("openStudio")
+                    } label: { Label("Create",systemImage:"plus") }.accessibilityIdentifier("newRecord")
+                }
+            } else if let kind,kind != .version && scope != .deleted {
+                ToolbarItem { Button("New \(kind.rawValue)",systemImage:"plus") { create(kind) }.accessibilityIdentifier("newRecord") }
+            }
+        }
+        .sheet(isPresented:$filters) {
+            NavigationStack {
+                Form {
+                    Section("Display") {
+                        Picker("Sort",selection:$order) { ForEach(["Recent","Latest","Oldest","Scene order"],id:\.self) { Text($0) } }
+                        Picker("View",selection:$layout) { ForEach(["List","Board","Timeline"],id:\.self) { Text($0) } }
+                        Button(selecting ? "Finish selection" : "Select records") { selecting.toggle(); selected = []; filters = false }
+                    }.glassRow()
+                    Section("Filter") {
+                        TextField("Category",text:$category)
+                        OptionalDate("Date",$date)
+                        Picker("Status",selection:$status) {
+                            Text("Any").tag(nil as Status?)
+                            ForEach(kind?.states ?? Status.allCases,id:\.self) { Text($0.rawValue).tag(Optional($0)) }
+                        }
+                        Picker("Priority",selection:$priority) {
+                            Text("Any").tag(-1)
+                            ForEach(0..<4,id:\.self) { Text(["Low","Normal","High","Urgent"][$0]).tag($0) }
+                        }
+                    }.glassRow()
+                    Button("Reset filters") { clear() }
+                }.litPage().navigationTitle("Filters").toolbar { ToolbarItem { Button("Done") { filters = false } } }
             }
         }
         .confirmationDialog("Apply to \(selected.count) items?",isPresented:$bulk,titleVisibility:.visible) {
@@ -342,6 +381,15 @@ struct Records: View {
                 Button("Move to Deleted",role:.destructive) { perform("Delete") }
             }
         }
+    }
+    func create(_ k:Kind) {
+        clear(); search = ""; scope = .all; selecting = false
+        store.editing = store.draft(k,project:project)
+    }
+    func clear() { priority = -1; category = ""; status = nil; date = nil; selected.removeAll() }
+    func item(_ record:Record) -> some View {
+        RecordLink(r:record).buttonStyle(.plain).padding(.horizontal,18).padding(.vertical,12)
+            .frame(maxWidth:.infinity,alignment:.leading).crystal(record.kind.hue,press:true)
     }
     func perform(_ action: String) {
         if store.change({ db in

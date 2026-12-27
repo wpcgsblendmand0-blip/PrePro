@@ -18,6 +18,7 @@ xcodebuild "${common[@]}" -destination 'generic/platform=iOS' -configuration Rel
 mkdir -p Build/Payload
 ditto Build/DD/Build/Products/Release-iphoneos/PrePro.app Build/Payload/PrePro.app
 (cd Build && ditto -c -k --keepParent Payload PrePro-unsigned.ipa && shasum -a 256 PrePro-unsigned.ipa | tee SHA256SUMS)
+python3 Tools/verify.py Build/PrePro-unsigned.ipa | tee Build/package.log
 fi
 if [[ "$stage" == all || "$stage" == test ]]; then
 phone=$(xcrun simctl list devices available -j | python3 -c 'import sys,json

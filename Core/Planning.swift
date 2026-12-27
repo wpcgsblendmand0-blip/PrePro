@@ -88,3 +88,16 @@ extension Library {
         return Array(plans.sorted { $0.time < $1.time }.filter { seen.insert($0.key).inserted }.prefix(48))
     }
 }
+
+extension Record {
+    func moving(to day: Date, calendar: Calendar) -> Record? {
+        guard (kind.taskLike || kind == .block),deleted == nil,!status.closed,
+              let point = start ?? due ?? reminder,
+              let delta = calendar.dateComponents([.day],from:calendar.startOfDay(for:point),to:calendar.startOfDay(for:day)).day else { return nil }
+        func shifted(_ date:Date?) -> Date? { date.flatMap { calendar.date(byAdding:.day,value:delta,to:$0) } }
+        var copy = self
+        copy.start = shifted(start); copy.end = shifted(end); copy.due = shifted(due); copy.reminder = shifted(reminder)
+        if rule.unit != .none { copy.rule.anchor = copy.due; copy.rule.index = 0; copy.rule.series = UUID() }
+        return copy
+    }
+}

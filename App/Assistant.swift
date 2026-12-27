@@ -1,4 +1,5 @@
 import SwiftUI
+import AppIntents
 import FoundationModels
 import NaturalLanguage
 import Speech
@@ -69,6 +70,8 @@ enum Assistance: String, CaseIterable {
     case summarize = "Summarize notes", week = "Weekly review", search = "Smart search", brief = "Intelligent briefing"
 }
 struct AssistantView: View {
+    var listenOnOpen = false
+    @State private var opened = false
     @Environment(Store.self) var store
     @Environment(\.scenePhase) var phase
     @StateObject private var speech = Dictation()
@@ -86,7 +89,7 @@ struct AssistantView: View {
             Section("Text or on-device dictation") {
                 TextField("Type or dictate",text:$speech.transcript,axis:.vertical).lineLimit(3...12)
                 Button(speech.listening ? "Stop" : "Dictate",systemImage:speech.listening ? "stop.fill" : "mic") {
-                    if speech.listening { speech.stop() } else { Task { await speech.begin(store.prefs.language) } }
+                    if speech.listening { speech.stop(); if !speech.transcript.isEmpty { command() } } else { Task { await speech.begin(store.prefs.language) } }
                 }
                 if !speech.message.isEmpty { Text(speech.message) }
                 Button("Cancel and clear") { speech.stop(); speech.transcript = ""; result = ""; matches = []; reasoning?.cancel() }
@@ -99,7 +102,15 @@ struct AssistantView: View {
                 if !result.isEmpty { Text(result).textSelection(.enabled) }
                 ForEach(matches,id:\.self) { id in if let r = store.db.get(id) { RecordLink(r:r) } }
             }
-        }.navigationTitle("Assistant")
+        }.litPage().navigationTitle("Assistant")
+        .task {
+            guard !opened else { return }
+            opened = true
+            if let request = store.voiceRequest {
+                store.voiceRequest = nil; speech.transcript = request
+                command()
+            } else if listenOnOpen { await speech.begin(store.prefs.language) }
+        }
         .confirmationDialog(candidate.map { "Review \($0.kind.rawValue) · \($0.title) · \($0.status.rawValue)?" } ?? "Review?",isPresented:$confirm,titleVisibility:.visible) {
             Button("Yes, review before saving") { draft = candidate }
             Button("No",role:.cancel) { candidate = nil }
@@ -109,9 +120,14 @@ struct AssistantView: View {
         .onChange(of:phase) { _,v in if v == .background { speech.stop() } }
     }
     func command() {
-        let words = speech.transcript.split(separator:" ",maxSplits:1)
+        var normalized = speech.transcript.trimmingCharacters(in:.whitespacesAndNewlines.union(.punctuationCharacters))
+        for prefix in ["please ","create ","add ","make ","start ","a ","new "] {
+            if normalized.lowercased().hasPrefix(prefix) { normalized.removeFirst(prefix.count) }
+        }
+        let words = normalized.split(separator:" ",maxSplits:1)
         let verb = words.first?.lowercased() ?? ""
         let title = words.count > 1 ? String(words[1]) : ""
+        if verb == "plan" { action = .plan; review(); return }
         if verb == "render" { action = .render; review(); return }
         if verb == "search" { speech.transcript = title; action = .search; review(); return }
         if verb == "complete" {
@@ -178,5 +194,23 @@ struct AssistantView: View {
         matches = Array(rows.prefix(50).map(\.id))
         if result.isEmpty { result = "\(rows.count) matches · up to 50 shown" }
         if store.prefs.spoken { speech.speak(result,language:store.prefs.language) }
+    }
+}
+
+struct PreProCommand: AppIntent {
+    static var title: LocalizedStringResource = "Ask PrePro"
+    static var openAppWhenRun: Bool = true
+    static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+    @Parameter(title:"Command",requestValueDialog:"What would you like to plan?") var command: String
+    @MainActor func perform() async throws -> some IntentResult {
+        let store = Store.shared
+        store.page = .home
+        store.voiceRequest = String(command.prefix(2000))
+        return .result()
+    }
+}
+struct PreProShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent:PreProCommand(),phrases:["Ask \(.applicationName)","Plan with \(.applicationName)"],shortTitle:"Ask PrePro",systemImageName:"waveform")
     }
 }

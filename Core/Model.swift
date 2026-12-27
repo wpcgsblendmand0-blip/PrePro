@@ -186,6 +186,11 @@ struct NoticeRule: Codable, Equatable {
     var hour = 9, snooze = 30, repeatMinutes = 0
 }
 struct Preferences: Codable, Equatable {
+    // New preferences are optional so existing v1 libraries remain readable.
+    var textScale: Int?
+    var fontStyle: Int?
+    var showLive: Bool?
+    var cameraPreference: Int?
     var theme = 0, years = 5, wpm = 145, workStart = 9, workEnd = 18, panelLimit = 15
     var fps = 24.0, seconds = 15.0, buffer = 0.0
     var cards = Card.allCases
