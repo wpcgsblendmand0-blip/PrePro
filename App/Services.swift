@@ -90,7 +90,7 @@ extension Store {
         try Task.checkCancellation()
         let liveError: Error?
         do {
-            try await live(db,privateMode:privateMode || !(db.settings.showLive ?? !db.settings.privateWidgets),active:active)
+            try await live(db,privateMode:privateMode || !(db.settings.showLive ?? false),active:active)
             liveError = nil
         } catch { liveError = error }
         try Task.checkCancellation()

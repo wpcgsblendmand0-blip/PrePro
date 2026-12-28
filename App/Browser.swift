@@ -148,6 +148,16 @@ struct Safari: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url:url) }
     func updateUIViewController(_ uiViewController:SFSafariViewController,context:Context) {}
 }
+private struct BrowserControlStyle: ButtonStyle {
+    @Environment(\.isEnabled) var enabled
+    @Environment(\.studioInk) var ink
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.body.weight(.medium))
+            .foregroundStyle(enabled ? ink : .secondary)
+            .frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
 struct Browser: View {
     let address: String
     var panel: UUID?
@@ -176,12 +186,12 @@ struct Browser: View {
                     Button("Clear",systemImage:"xmark.circle.fill") { query = "" }.labelStyle(.iconOnly)
                 }
                 Button("Go") { submit() }.buttonStyle(.glassProminent)
-            }.padding(.leading,16).padding(.trailing,5).padding(.vertical,5).glassEffect().padding(.horizontal,12)
+            }.padding(.leading,16).padding(.trailing,5).padding(.vertical,5).crystal(radius:32).padding(.horizontal,12)
             if session.loading { ProgressView().accessibilityLabel("Loading page") }
             if session.offline { Text("Offline · reconnect to browse") }
             if !session.message.isEmpty { Text(session.message).foregroundStyle(.red).font(.caption) }
             WebSurface(session:session)
-            HStack(spacing:20) {
+            HStack(spacing:0) {
                 Button("Back",systemImage:"chevron.left") { session.view.goBack() }.disabled(!session.canBack)
                 Button("Forward",systemImage:"chevron.right") { session.view.goForward() }.disabled(!session.canForward)
                 Button("Reload",systemImage:"arrow.clockwise") { session.view.reload() }.disabled(session.view.url == nil)
@@ -191,7 +201,7 @@ struct Browser: View {
                 }.disabled(session.view.url == nil)
                 Menu("Media",systemImage:"speaker.wave.2") {
                     Button("Pause all") { session.view.pauseAllMediaPlayback() }
-                    if let panel {
+                    if panel != nil {
                         Button("Use visible page as panel preview") {
                             session.snapshot(report:true)
                         }.disabled(session.view.url == nil)
@@ -199,7 +209,7 @@ struct Browser: View {
                     Button(muted ? "Unmute page" : "Mute page") { muted.toggle(); muteMedia() }
                     Text("Use the player and iPhone volume controls. Some players require Safari.")
                 }
-            }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal,18).padding(.vertical,14).glassEffect().padding(.bottom,5)
+            }.labelStyle(.iconOnly).buttonStyle(BrowserControlStyle()).padding(.horizontal,8).padding(.vertical,4).crystal(radius:32).padding(.horizontal,10).padding(.bottom,5)
         }.navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard !started else { return }; started = true

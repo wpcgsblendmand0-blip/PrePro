@@ -246,7 +246,7 @@ struct Planner: View {
                 })
             }
             if span < 2 && rows.contains(where:{ $0.kind.taskLike || $0.kind == .block }) {
-                Text("Drag work onto a day to reschedule.").foregroundStyle(.secondary).font(.subheadline)
+                Text("Drag the handle onto a day, or tap it to pick a date.").foregroundStyle(.secondary).font(.subheadline)
             }
             if !rows.isEmpty { GroupTitle("Agenda") }
             ForEach(rows) { r in
@@ -254,7 +254,22 @@ struct Planner: View {
                     if conflicts.contains(r.id) { Label("Schedule overlap",systemImage:"exclamationmark.triangle").foregroundStyle(.orange) }
                     if let d = r.start { Text(d.formatted()).font(.subheadline.bold()) }
                     if r.kind.taskLike || r.kind == .block {
-                        RecordLink(r:r).buttonStyle(.plain).draggable(r.id.uuidString)
+                        HStack(spacing:10) {
+                            RecordLink(r:r).buttonStyle(.plain)
+                            if span < 2 {
+                                Button {
+                                    editor = r
+                                } label: {
+                                    Image(systemName:"arrow.up.and.down.and.arrow.left.and.right")
+                                        .frame(width:38,height:43)
+                                }.buttonStyle(.glass).buttonBorderShape(.capsule)
+                                    .accessibilityLabel("Move "+r.title)
+                                    .accessibilityIdentifier("moveHandle")
+                                    .draggable(r.id.uuidString) {
+                                        Label(r.title,systemImage:"calendar").padding().crystal(.teal)
+                                    }
+                            }
+                        }
                     } else { RecordLink(r:r).buttonStyle(.plain) }
                 }.padding(17).crystal(r.kind.hue)
             }
@@ -287,7 +302,9 @@ struct Planner: View {
                     }.frame(maxWidth:.infinity).padding(.vertical,9)
                         .foregroundStyle(selected ? Color.white : .primary)
                         .background(selected ? Color.teal : Color.clear,in:Capsule())
-                }.buttonStyle(.plain).accessibilityLabel(day.formatted(date:.complete,time:.omitted))
+                }.buttonStyle(.plain).contentShape(Rectangle())
+                    .accessibilityLabel(day.formatted(date:.complete,time:.omitted))
+                    .accessibilityIdentifier("dayTarget"+String(offset))
                 .dropDestination(for:String.self) { values,_ in
                     guard let raw = values.first,let id = UUID(uuidString:raw),let item = store.db.get(id),
                           let moved = item.moving(to:day,calendar:cal) else { return false }

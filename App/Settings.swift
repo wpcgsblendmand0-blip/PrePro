@@ -27,27 +27,31 @@ struct BackupSettings: View {
     @State private var message = ""
     var body: some View {
         Form {
-            Text("Your library stays on this iPhone. Uninstalling or losing it may lose your work. PrePro provides no cloud restore.")
-            Text("Backups include text, panel settings and browsing history. Use On My iPhone. Credentials and room scans are excluded.")
-            Toggle("Encrypted backup",isOn:$secure)
-            if secure {
-                SecureField("Backup passphrase",text:$pass)
-                SecureField("Repeat for export only",text:$repeatPass)
-                Text("Keep this passphrase separately. There is no recovery if you forget it. Enter only the first field to inspect a protected backup.")
-            } else { Text("Plain JSON can be read by anyone with the file.").foregroundStyle(.orange) }
-            Button("Export local backup") {
-                guard !secure || pass == repeatPass else { message = "Passphrases must match."; return }
-                busy = true
-                Task {
-                    defer { busy = false }
-                    do {
-                        document = BackupFile(try await Backup.export(store.db,passphrase:secure ? pass : nil))
-                        pass = ""; repeatPass = ""; exporting = true
-                    } catch { message = error.localizedDescription }
+            Section("Protection") {
+                Text("Your library stays on this iPhone. Uninstalling or losing it may lose your work. PrePro provides no cloud restore.")
+                Text("Backups include text, panel settings and browsing history. Use On My iPhone. Credentials and room scans are excluded.")
+                Toggle("Encrypted backup",isOn:$secure)
+                if secure {
+                    SecureField("Backup passphrase",text:$pass)
+                    SecureField("Repeat for export only",text:$repeatPass)
+                    Text("Keep this passphrase separately. There is no recovery if you forget it. Enter only the first field to inspect a protected backup.")
+                } else { Text("Plain JSON can be read by anyone with the file.").foregroundStyle(.orange) }
+            }.glassRow(.indigo)
+            Section("Files") {
+                Button("Export local backup") {
+                    guard !secure || pass == repeatPass else { message = "Passphrases must match."; return }
+                    busy = true
+                    Task {
+                        defer { busy = false }
+                        do {
+                            document = BackupFile(try await Backup.export(store.db,passphrase:secure ? pass : nil))
+                            pass = ""; repeatPass = ""; exporting = true
+                        } catch { message = error.localizedDescription }
+                    }
                 }
-            }
-            Button("Inspect PrePro backup") { importing = true }
-            if !message.isEmpty { Text(message) }
+                Button("Inspect PrePro backup") { importing = true }
+                if !message.isEmpty { Text(message) }
+            }.glassRow(.blue)
         }.litPage().navigationTitle("Backup").disabled(busy).overlay { if busy { ProgressView("Processing backup") } }
         .fileExporter(isPresented:$exporting,document:document,contentType:.json,defaultFilename:"PrePro-backup") { outcome in
             do { _ = try outcome.get(); message = "Export finished." } catch { message = error.localizedDescription }
@@ -86,12 +90,16 @@ struct HistorySettings: View {
     @State private var confirm = false
     var body: some View {
         Form {
-            NavigationLink("History") { Records(scope:.history) }
-            NavigationLink("Deleted work") { Records(scope:.deleted) }
-            NavigationLink("Back up before cleanup") { BackupSettings() }
-            Text("Expiry starts on deletion, completion, cancellation, failure, archive or version creation. PrePro permanently clears up to 50 expired groups per check. Containers with unexpired work remain. Active work has no age limit.")
-            Stepper("Keep for \(years) years",value:$years,in:1...5)
-            Button("Apply retention") { confirm = true }.disabled(years == store.prefs.years)
+            Section("Records") {
+                NavigationLink("History") { Records(scope:.history) }
+                NavigationLink("Deleted work") { Records(scope:.deleted) }
+                NavigationLink("Back up before cleanup") { BackupSettings() }
+            }.glassRow(.teal)
+            Section("Retention") {
+                Text("Expiry starts on deletion, completion, cancellation, failure, archive or version creation. PrePro permanently clears up to 50 expired groups per check. Containers with unexpired work remain. Active work has no age limit.")
+                Stepper("Keep for \(years) years",value:$years,in:1...5)
+                Button("Apply retention") { confirm = true }.disabled(years == store.prefs.years)
+            }.glassRow(.orange)
             Section("Expiring within 90 days at this setting") {
                 ForEach(store.db.items.filter { ($0.expiry(years:years) ?? .distantFuture) <= Date()+90*86400 }) { r in
                     NavigationLink { Detail(id:r.id) } label: { LabeledContent(r.title,value:r.expiry(years:years)?.formatted() ?? "") }
@@ -135,7 +143,7 @@ struct WidgetSettings: View {
         PanelPage(title:"Widgets") {
             Toggle("Show widget details",isOn:Binding(get:{ !store.prefs.privateWidgets },set:{ value in store.change { $0.settings.privateWidgets = !value } }))
                 .disabled(store.protected).padding(18).crystal()
-            Toggle("Live Activities",isOn:Binding(get:{ store.prefs.showLive ?? !store.prefs.privateWidgets },set:{ value in store.change { $0.settings.showLive = value } }))
+            Toggle("Live Activities",isOn:Binding(get:{ store.prefs.showLive ?? false },set:{ value in store.change { $0.settings.showLive = value } }))
                 .disabled(store.protected).padding(18).crystal()
             Text(store.protected ? "App lock hides titles and turns off Live Activities." : "Share titles and progress with iOS. Live Activities appear for running focus sessions and render estimates within eight hours.")
             if !ActivityAuthorizationInfo().areActivitiesEnabled { Text("Live Activities are unavailable or disabled on this device.").foregroundStyle(.secondary) }

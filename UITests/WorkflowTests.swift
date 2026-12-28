@@ -91,6 +91,36 @@ final class WorkflowTests: XCTestCase {
         XCTAssertTrue(app.buttons["item.Project"].firstMatch.waitForExistence(timeout:6))
     }
 
+    @MainActor func testPlannerMove() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let tab = app.tabBars.buttons["Planner"]
+        XCTAssertTrue(tab.waitForExistence(timeout:15))
+        tab.tap()
+        let create = app.buttons["Schedule a task"].firstMatch
+        XCTAssertTrue(create.waitForExistence(timeout:6))
+        create.tap()
+        let title = app.textFields["title"]
+        XCTAssertTrue(title.waitForExistence(timeout:6))
+        title.tap()
+        title.typeText("Meet cast")
+        app.buttons["save"].tap()
+        let handle = app.buttons["moveHandle"].firstMatch
+        let tomorrow = app.buttons["dayTarget4"]
+        XCTAssertTrue(handle.waitForExistence(timeout:6))
+        XCTAssertTrue(tomorrow.isHittable)
+        keep("Agenda")
+        handle.press(forDuration:1.2,thenDragTo:tomorrow)
+        let move = app.buttons["Move work"].firstMatch
+        XCTAssertTrue(move.waitForExistence(timeout:6))
+        move.tap()
+        XCTAssertTrue(handle.waitForExistence(timeout:6))
+        app.buttons["dayTarget2"].tap()
+        XCTAssertTrue(handle.waitForNonExistence(timeout:5))
+        app.buttons["dayTarget4"].tap()
+        XCTAssertTrue(handle.waitForExistence(timeout:5))
+    }
     @MainActor func testSettingsRoutesAndPersistence() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -98,12 +128,13 @@ final class WorkflowTests: XCTestCase {
         let settings = app.tabBars.buttons["Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout:15))
         settings.tap()
-        for name in ["App icon","Dashboard","Appearance"] {
+        for (name,title) in [("App icon","App icon"),("Dashboard","Dashboard"),("Notifications and alarms","Reminders"),
+                             ("Widgets and Live Activities","Widgets"),("Appearance","Appearance")] {
             let link = app.buttons[name].firstMatch
             XCTAssertTrue(link.waitForExistence(timeout:6))
             link.tap()
-            XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout:6))
-            keep(name)
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout:6))
+            keep(name == "Dashboard" ? "Dashboard-options" : title)
             if name != "Appearance" { app.navigationBars.buttons.firstMatch.tap() }
         }
         let control = app.switches["boldText"].firstMatch
@@ -163,6 +194,14 @@ final class WorkflowTests: XCTestCase {
         app.buttons["Continue"].tap()
         keep("Password")
         for i in 1...4 { app.buttons["digit\(i)"].tap() }
+        XCTAssertTrue(app.staticTexts["Enter again"].waitForExistence(timeout:5))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(setup.waitForExistence(timeout:5))
+        setup.tap()
+        XCTAssertTrue(app.buttons["6 digits"].waitForExistence(timeout:6))
+        app.buttons["6 digits"].tap()
+        app.buttons["Continue"].tap()
+        for i in 1...6 { app.buttons["digit\(i)"].tap() }
         XCTAssertTrue(app.staticTexts["Enter again"].waitForExistence(timeout:5))
         app.buttons["Cancel"].tap()
         XCTAssertTrue(setup.waitForExistence(timeout:5))

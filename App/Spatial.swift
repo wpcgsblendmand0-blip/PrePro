@@ -48,6 +48,7 @@ struct SpatialView: View {
     @State private var reset = false
     @State private var close = false
     @State private var rebase = false
+    @State private var missing = Set<UUID>()
     @State private var session = UUID()
     @State private var save = 0
     @Environment(\.openURL) var open
@@ -58,7 +59,7 @@ struct SpatialView: View {
     var body: some View {
         ZStack {
             if store.page == .ar && phase == .active && available && !store.locked {
-                RoomView(store:store,selected:$selected,status:$status,focus:$focus,format:$format,panels:panels,signal:store.signal,save:save,paused:focus != nil || inFocus,web:browser.current,browse:browse,request:$request)
+                RoomView(store:store,selected:$selected,status:$status,focus:$focus,format:$format,panels:panels,signal:store.signal,save:save,paused:focus != nil || inFocus,web:browser.current,browse:browse,request:$request,missing:$missing)
                     .id(session).ignoresSafeArea()
             } else if !available {
                 CanvasLight()
@@ -81,16 +82,22 @@ struct SpatialView: View {
                 }
                 if full { Text("Close a panel to add another.").padding(8).glassEffect() }
                 if available {
-                    Text(status).font(.subheadline).multilineTextAlignment(.center).padding(12).crystal()
+                    if !missing.isEmpty {
+                        Button("Reposition saved panels",systemImage:"move.3d") { rebase = true }.buttonStyle(.glass)
+                    }
+                    Text(status).font(.subheadline).multilineTextAlignment(.center).padding(12).crystal().allowsHitTesting(false)
                     if !format.isEmpty { Text(format).font(.footnote.monospacedDigit()).padding(9).glassEffect() }
                 }
                 Spacer()
                 if let p = chosen {
-                    if let page = browser.current, page.panelID == p.id && available {
+                    if missing.contains(p.id) && available && !p.locked {
+                        Button("Place here",systemImage:"viewfinder") { edit(p) { $0.transform = []; $0.hidden = false } }
+                            .buttonStyle(.glassProminent)
+                    } else if let page = browser.current, page.panelID == p.id && available {
                         PlaneSearch(session:page,browse:$browse,request:request).id(p.id)
                     }
                     HStack {
-                        Button("Focus",systemImage:"arrow.up.left.and.arrow.down.right") { focus = p }.disabled(p.hidden)
+                        Button("Focus",systemImage:"arrow.up.left.and.arrow.down.right") { focus = p }.disabled(p.hidden).accessibilityLabel("Focus")
                         Button(p.locked ? "Unlock" : "Lock",systemImage:p.locked ? "lock.open" : "lock") { edit(p) { $0.locked.toggle() } }
                         Menu("More",systemImage:"ellipsis") {
                             Button("Duplicate") {
@@ -184,7 +191,7 @@ struct PanelBuilder: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Content",selection:$kind) { ForEach(PanelType.allCases,id:\.self) { Text($0.rawValue) } }
+                Picker("Content",selection:$kind) { ForEach(PanelType.allCases,id:\.self) { Text($0.rawValue) } }.glassRow(.blue)
                 if kind == .web || kind == .search {
                     TextField("Google or HTTPS address",text:$address).keyboardType(.webSearch).textInputAutocapitalization(.never).autocorrectionDisabled().glassRow()
                     Text("Leave blank for Google. Tap to type or double-tap to open Focus. Swipe down to return the page to AR.").foregroundStyle(.secondary).glassRow()
@@ -256,6 +263,7 @@ struct RoomView: UIViewRepresentable {
     let web: WebSession?
     let browse: Bool
     @Binding var request: Int
+    @Binding var missing: Set<UUID>
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> ARView {
         let view = ARView(frame:.zero,cameraMode:.ar,automaticallyConfigureSession:false)
@@ -287,7 +295,8 @@ struct RoomView: UIViewRepresentable {
         var anchored = [UUID:AnchorEntity]()
         var keys = [UUID:String]()
         var textures = [UUID:Task<Void,Never>]()
-        var waiting = false, adequate = false
+        var unplaced = Set<UUID>()
+        var adequate = false
         var gesture: Panel?
         var offset = SIMD3<Float>.zero
         var lastThermal = ProcessInfo.processInfo.thermalState
@@ -314,7 +323,12 @@ struct RoomView: UIViewRepresentable {
             let formatLabel = "\(Int(f.imageResolution.width)) × \(Int(f.imageResolution.height)) · \(f.framesPerSecond) fps camera"
             Task { @MainActor in self.owner.format = formatLabel }
             config.initialWorldMap = RoomMap.read()
-            waiting = config.initialWorldMap == nil && owner.panels.contains { !$0.transform.isEmpty }
+            // Old transforms have no meaning in a fresh world. Defer only
+            // those panels so the user can still place a new browser.
+            if config.initialWorldMap == nil {
+                unplaced = Set(owner.panels.filter { !$0.transform.isEmpty }.map(\.id))
+            }
+            Task { @MainActor in self.owner.missing = self.unplaced }
             view.session.delegate = self
             view.session.run(config)
             let single = UITapGestureRecognizer(target:self,action:#selector(tap(_:)))
@@ -349,7 +363,7 @@ struct RoomView: UIViewRepresentable {
             }
             Task { @MainActor in
                 self.adequate = good
-                self.owner.status = self.waiting ? "Saved layout needs a room map. Choose Reposition in Panels." : message
+                self.owner.status = message
                 self.refresh()
             }
         }
@@ -363,7 +377,11 @@ struct RoomView: UIViewRepresentable {
             Task { @MainActor in self.adequate = false; self.owner.status = "Session failed. Retry from Panels." }
         }
         func capture() {
-            guard adequate && !waiting else { Task { @MainActor in self.owner.status = "Scan more of the room first." }; return }
+            guard unplaced.isEmpty else {
+                Task { @MainActor in self.owner.status = "Reposition the saved panels before saving this room." }
+                return
+            }
+            guard adequate else { Task { @MainActor in self.owner.status = "Scan more of the room first." }; return }
             view?.session.getCurrentWorldMap { [weak self] map,error in
                 Task { @MainActor in
                     guard let self, self.view != nil else { return }
@@ -377,23 +395,25 @@ struct RoomView: UIViewRepresentable {
             }
         }
         func refresh() {
-            guard let view, adequate, !waiting, gesture == nil, !owner.paused else { return }
+            guard let view, adequate, gesture == nil, !owner.paused, view.bounds.width > 0 else { return }
             let thermal = ProcessInfo.processInfo.thermalState
             if thermal != lastThermal {
                 lastThermal = thermal
                 Task { @MainActor in self.owner.status = thermal.rawValue >= 2 ? "Device warm. Reduced panel quality." : "Tracking ready." }
             }
-            let visible = owner.panels.filter { !$0.hidden }
+            unplaced.formIntersection(owner.panels.filter { !$0.transform.isEmpty }.map(\.id))
+            if owner.missing != unplaced { Task { @MainActor in self.owner.missing = self.unplaced } }
+            let visible = owner.panels.filter { !$0.hidden && !unplaced.contains($0.id) }
             for id in Array(anchored.keys) where !visible.contains(where:{ $0.id == id }) {
                 textures.removeValue(forKey:id)?.cancel()
                 anchored.removeValue(forKey:id)?.removeFromParent(); keys.removeValue(forKey:id)
             }
             for (i,p) in visible.enumerated() {
                 if p.transform.isEmpty {
-                    var t = view.cameraTransform.matrix
+                    var t = view.session.currentFrame?.camera.viewMatrix(for:.portrait).inverse ?? view.cameraTransform.matrix
                     let point = CGPoint(x:view.bounds.midX,y:view.bounds.midY)
                     let hit = view.raycast(from:point,allowing:.estimatedPlane,alignment:.any).first
-                    if let hit, simd_distance(hit.worldTransform.columns.3,t.columns.3) > 0.5 { t.columns.3 = hit.worldTransform.columns.3 }
+                    if let hit, (0.65...2.25).contains(simd_distance(hit.worldTransform.columns.3,t.columns.3)) { t.columns.3 = hit.worldTransform.columns.3 }
                     else { t.columns.3 = t * SIMD4<Float>(0,0,-1.35,1) }
                     if visible.filter({ $0.transform.isEmpty }).count > 1 {
                         t.columns.3 += t.columns.0 * (Float(i%5)-2)*0.62 + t.columns.1 * (1-Float(i/5))*0.39

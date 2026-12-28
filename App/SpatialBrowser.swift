@@ -117,7 +117,7 @@ struct PlaneSearch: View {
     }
 
     @objc private func project() {
-        guard let room, let view = room.view, room.adequate, !room.waiting,
+        guard let room, let view = room.view, room.adequate,
               let id = room.owner.selected, let model = room.anchored[id]?.children.first,
               model.isAnchored, !room.owner.paused else { host.isHidden = true; return }
         let world = model.transformMatrix(relativeTo:nil)
