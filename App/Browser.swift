@@ -20,7 +20,47 @@ import Network
     @Published var canBack = false
     @Published var canForward = false
     let network = NWPathMonitor()
-    var changed: ((URL) -> Void)?
+    private(set) var panelID: UUID?
+    private weak var store: Store?
+    var muted = true
+    private var started = false
+    func start(_ address:String, panel:UUID?, store:Store) {
+        guard !started else { return }
+        started = true
+        self.store = store
+        panelID = panel
+        muted = store.db.workspace.panels.first(where:{ $0.id == panel })?.muted ?? store.prefs.mute
+        self.address = address.isEmpty ? Self.startPage : address
+        go()
+    }
+    func retire() {
+        snapshot()
+        store = nil
+        view.stopLoading()
+        view.pauseAllMediaPlayback()
+        view.endEditing(true)
+    }
+    func snapshot(report:Bool = false) {
+        guard let id = panelID, let url = view.url, !view.bounds.isEmpty, view.window != nil else { return }
+        let options = WKSnapshotConfiguration()
+        options.snapshotWidth = 360
+        view.takeSnapshot(with:options) { [weak self, weak store = self.store] image,_ in
+            guard let store, !store.locked, UIApplication.shared.applicationState == .active,
+                  store.db.workspace.panels.contains(where:{ $0.id == id && $0.url == url.absoluteString }) else { return }
+            if let image {
+                PagePreviews.cache.setObject(image,forKey:id as NSUUID,cost:Int(image.size.width * image.size.height * image.scale * image.scale * 4))
+                if report { self?.message = "Preview held in memory. Protected media may be blank." }
+            } else if report { self?.message = "Preview unavailable. Open the live page to browse." }
+        }
+    }
+    func applyMute() {
+        let js = "Array.from(document.querySelectorAll('video,audio')).map(m=>m.muted=" + (muted ? "true" : "false") + ").length"
+        view.evaluateJavaScript(js) { [weak self] output,error in
+            if let self, !self.muted && (error != nil || (output as? Int) == 0) {
+                self.message = "No accessible player. Use site controls or Safari."
+            }
+        }
+    }
     override init() {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -49,7 +89,7 @@ import Network
     }
     func go() {
         guard let url = Self.url(address) else { message = "Enter a search or a secure HTTPS address."; return }
-        message = ""; loading = true; view.load(URLRequest(url:url))
+        message = ""; loading = true; address = url.absoluteString; view.load(URLRequest(url:url))
     }
     func webView(_ webView: WKWebView,decidePolicyFor action: WKNavigationAction,decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url, safeURL(url.absoluteString) != nil else {
@@ -62,18 +102,46 @@ import Network
     func webView(_ webView: WKWebView,didStartProvisionalNavigation navigation: WKNavigation!) { loading = true; message = "" }
     func webView(_ webView: WKWebView,didFinish navigation: WKNavigation!) {
         loading = false; canBack = view.canGoBack; canForward = view.canGoForward
-        if let url = view.url { address = url.absoluteString; changed?(url) }
+        guard let url = view.url, safeURL(url.absoluteString) != nil, let store, !store.locked else { return }
+        address = url.absoluteString
+        if muted { applyMute() }
+        if let panelID { PagePreviews.cache.removeObject(forKey:panelID as NSUUID) }
+        store.change { db in
+            if let panelID {
+                guard let i = db.workspace.panels.firstIndex(where:{ $0.id == panelID }) else { return }
+                db.workspace.panels[i].url = url.absoluteString
+            }
+            if db.settings.history { db.visits = Array(([url.absoluteString] + db.visits).prefix(100)) }
+        }
+        snapshot()
     }
     func webView(_ webView: WKWebView,didFail navigation: WKNavigation!,withError error: Error) { fail(error) }
     func webView(_ webView: WKWebView,didFailProvisionalNavigation navigation: WKNavigation!,withError error: Error) { fail(error) }
     func fail(_ error: Error) { loading = false; if (error as NSError).code != NSURLErrorCancelled { message = error.localizedDescription } }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { message = "Page closed by iOS. Reload to continue." }
 }
+// Both the sheet and the projected plane host the same WKWebView. Only
+// detach children still owned by this host when a swipe completes.
+final class BrowserHost: UIView {
+    func mount(_ page:WKWebView) {
+        guard page.superview !== self else { return }
+        page.removeFromSuperview()
+        page.translatesAutoresizingMaskIntoConstraints = true
+        page.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        page.frame = bounds
+        addSubview(page)
+    }
+    func detach() { subviews.compactMap { $0 as? WKWebView }.forEach { $0.removeFromSuperview() } }
+}
 struct WebSurface: UIViewRepresentable {
     let session: WebSession
-    func makeUIView(context: Context) -> WKWebView { session.view }
-    func updateUIView(_ uiView: WKWebView,context: Context) {}
-    static func dismantleUIView(_ uiView: WKWebView,coordinator: ()) { uiView.stopLoading(); uiView.pauseAllMediaPlayback() }
+    func makeUIView(context: Context) -> BrowserHost {
+        let host = BrowserHost()
+        host.mount(session.view)
+        return host
+    }
+    func updateUIView(_ host: BrowserHost,context: Context) { host.mount(session.view) }
+    static func dismantleUIView(_ host: BrowserHost,coordinator: ()) { host.detach() }
 }
 struct Safari: UIViewControllerRepresentable {
     var url: URL
@@ -85,7 +153,12 @@ struct Browser: View {
     var panel: UUID?
     @Environment(Store.self) var store
     @Environment(\.scenePhase) var phase
-    @StateObject private var session = WebSession()
+    @StateObject private var session: WebSession
+    init(address:String,panel:UUID? = nil,session:WebSession? = nil) {
+        self.address = address
+        self.panel = panel
+        _session = StateObject(wrappedValue:session ?? WebSession())
+    }
     @FocusState private var typing: Bool
     @State private var query = ""
     @State private var safari = false
@@ -120,14 +193,7 @@ struct Browser: View {
                     Button("Pause all") { session.view.pauseAllMediaPlayback() }
                     if let panel {
                         Button("Use visible page as panel preview") {
-                            let options = WKSnapshotConfiguration()
-                            options.snapshotWidth = 320
-                            session.view.takeSnapshot(with:options) { image,_ in
-                                if let image {
-                                    PagePreviews.cache.setObject(image,forKey:panel as NSUUID,cost:Int(image.size.width * image.size.height * image.scale * image.scale * 4))
-                                    session.message = "Preview held in memory. Protected media may be blank."
-                                } else { session.message = "Preview unavailable. Focus to browse." }
-                            }
+                            session.snapshot(report:true)
                         }.disabled(session.view.url == nil)
                     }
                     Button(muted ? "Unmute page" : "Mute page") { muted.toggle(); muteMedia() }
@@ -137,31 +203,23 @@ struct Browser: View {
         }.navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard !started else { return }; started = true
-            muted = store.db.workspace.panels.first(where:{ $0.id == panel })?.muted ?? store.prefs.mute
-            let owner = store, panelID = panel
-            session.changed = { [weak owner] url in
-                guard let store = owner else { return }
-                if let panelID { PagePreviews.cache.removeObject(forKey:panelID as NSUUID) }
-                store.change { db in
-                    if let i = db.workspace.panels.firstIndex(where:{ $0.id == panelID }) { db.workspace.panels[i].url = url.absoluteString }
-                    if db.settings.history { db.visits = Array(([url.absoluteString] + db.visits).prefix(100)) }
-                }
-            }
-            session.address = address.isEmpty ? WebSession.startPage : address
-            query = session.address == WebSession.startPage ? "" : session.address
-            session.go()
+            session.start(address,panel:panel,store:store)
+            muted = session.muted
+            query = panel != nil || session.address == WebSession.startPage ? "" : session.address
         }
         .onChange(of:session.address) { _,address in if !typing { query = address == WebSession.startPage ? "" : address } }
         .task {
             if panel != nil {
-                try? await Task.sleep(for:.milliseconds(350))
-                if !Task.isCancelled { typing = true; query = "" }
+                await Task.yield()
+                if !Task.isCancelled { typing = true }
             }
         }
         .onChange(of:store.page) { _,_ in session.view.pauseAllMediaPlayback() }
-        .onChange(of:session.loading) { _,loading in if !loading && muted { muteMedia() } }
         .onChange(of:phase) { _,v in if v != .active { session.view.pauseAllMediaPlayback() } }
-        .onDisappear { session.changed = nil; session.view.pauseAllMediaPlayback() }
+        .onDisappear {
+            if panel == nil { session.view.pauseAllMediaPlayback() }
+            else { session.snapshot() }
+        }
         .sheet(isPresented:$safari) { if let url = session.view.url { Safari(url:url) } }
         .sheet(item:$bookmark) { Editor(r:$0) }
     }
@@ -171,10 +229,8 @@ struct Browser: View {
         session.go()
     }
     func muteMedia() {
-        let js = "Array.from(document.querySelectorAll('video,audio')).map(m=>m.muted=" + (muted ? "true" : "false") + ").length"
-        session.view.evaluateJavaScript(js) { output,error in
-            if error != nil || (output as? Int) == 0 && !muted { session.message = "No accessible player. Use site controls or Safari." }
-        }
+        session.muted = muted
+        session.applyMute()
         if let panel { store.change { db in if let i = db.workspace.panels.firstIndex(where:{ $0.id == panel }) { db.workspace.panels[i].muted = muted } } }
     }
 }

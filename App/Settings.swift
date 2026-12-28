@@ -237,7 +237,7 @@ struct IntelligenceSettings: View {
                 Picker("Texture quality",selection:store.binding(\.quality)) { Text("Economy").tag(0); Text("Standard").tag(1) }
                 Toggle("Mute page media initially",isOn:store.binding(\.mute))
                 Stepper("Panel limit · \(store.prefs.panelLimit)",value:store.binding(\.panelLimit),in:max(1,store.db.workspace.panels.count)...15)
-                Text("Only the focused browser can play audio. Some sites control their own media.")
+                Text("The selected browser stays live on its plane and in Focus. Other panels pause. Some sites control their own media.")
             }.glassRow()
         }.litPage().navigationTitle("Assistant and AR")
     }

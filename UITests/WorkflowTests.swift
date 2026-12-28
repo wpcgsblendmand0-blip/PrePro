@@ -16,6 +16,38 @@ final class WorkflowTests: XCTestCase {
         else { target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         return true
     }
+    @MainActor func testWebPanelAndFocusDismissal() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let ar = app.tabBars.buttons["AR"]
+        XCTAssertTrue(ar.waitForExistence(timeout:15))
+        ar.tap()
+        let create = app.buttons["addPanel"]
+        XCTAssertTrue(create.waitForExistence(timeout:6))
+        create.tap()
+        let address = app.textFields["Google or HTTPS address"]
+        XCTAssertTrue(address.waitForExistence(timeout:6))
+        address.tap(); address.typeText("example.org")
+        app.buttons["Place"].tap()
+        let focus = app.buttons["Focus"].firstMatch
+        XCTAssertTrue(focus.waitForExistence(timeout:8))
+        focus.tap()
+        let field = app.textFields["browserAddress"]
+        XCTAssertTrue(field.waitForExistence(timeout:8))
+        field.tap()
+        field.typeText("https://example.org/film")
+        XCTAssertTrue((field.value as? String)?.contains("example.org/film") == true)
+        app.buttons["Go"].firstMatch.tap()
+        keep("Browser")
+        app.navigationBars.firstMatch.swipeDown()
+        XCTAssertTrue(field.waitForNonExistence(timeout:6))
+        XCTAssertTrue(focus.isHittable)
+        focus.tap()
+        XCTAssertTrue(field.waitForExistence(timeout:6))
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(focus.waitForExistence(timeout:6))
+    }
     @MainActor func testDestinationsAndCreation() throws {
         let app = XCUIApplication()
         app.launch()

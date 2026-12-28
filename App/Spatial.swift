@@ -1,5 +1,6 @@
 import SwiftUI
 import ARKit
+import WebKit
 import RealityKit
 import AVFoundation
 
@@ -37,6 +38,10 @@ struct SpatialView: View {
     @State private var status = "Move slowly to find a surface."
     @State private var selected: UUID?
     @State private var focus: Panel?
+    @StateObject private var browser = PanelBrowser()
+    @State private var inFocus = false
+    @State private var browse = false
+    @State private var request = 0
     @State private var format = ""
     @State private var adding = false
     @State private var listing = false
@@ -53,7 +58,7 @@ struct SpatialView: View {
     var body: some View {
         ZStack {
             if store.page == .ar && phase == .active && available && !store.locked {
-                RoomView(store:store,selected:$selected,status:$status,focus:$focus,format:$format,panels:panels,signal:store.signal,save:save,paused:focus != nil)
+                RoomView(store:store,selected:$selected,status:$status,focus:$focus,format:$format,panels:panels,signal:store.signal,save:save,paused:focus != nil || inFocus,web:browser.current,browse:browse,request:$request)
                     .id(session).ignoresSafeArea()
             } else if !available {
                 CanvasLight()
@@ -62,7 +67,7 @@ struct SpatialView: View {
                         .frame(maxHeight:220)
                     if permission == .denied { Button("Open Settings") { if let url = URL(string:UIApplication.openSettingsURLString) { open(url) } } }
                     List(panels) { p in
-                        Button(p.type.rawValue) { selected = p.id; focus = p }.glassRow()
+                        Button(p.type.rawValue) { selected = p.id; focus = p }.glassRow().accessibilityIdentifier("panelEntry")
                     }
                 }.padding(.vertical,80)
             }
@@ -81,14 +86,11 @@ struct SpatialView: View {
                 }
                 Spacer()
                 if let p = chosen {
-                    if p.type == .web || p.type == .search {
-                        Button { focus = p } label: {
-                            Label(URL(string:p.url)?.host ?? "Search Google",systemImage:"magnifyingglass")
-                                .lineLimit(1).frame(maxWidth:.infinity).padding(.vertical,7)
-                        }.buttonStyle(.glass).accessibilityLabel("Search or type an address")
+                    if let page = browser.current, page.panelID == p.id && available {
+                        PlaneSearch(session:page,browse:$browse,request:request).id(p.id)
                     }
                     HStack {
-                        Button("Focus",systemImage:"arrow.up.left.and.arrow.down.right") { focus = p }
+                        Button("Focus",systemImage:"arrow.up.left.and.arrow.down.right") { focus = p }.disabled(p.hidden)
                         Button(p.locked ? "Unlock" : "Lock",systemImage:p.locked ? "lock.open" : "lock") { edit(p) { $0.locked.toggle() } }
                         Menu("More",systemImage:"ellipsis") {
                             Button("Duplicate") {
@@ -109,7 +111,27 @@ struct SpatialView: View {
             permission = AVCaptureDevice.authorizationStatus(for:.video)
         }
         .sheet(isPresented:$adding) { PanelBuilder { add($0) } }
-        .sheet(item:$focus) { p in PanelFocus(panel:p) }
+        .onChange(of:chosen?.id,initial:true) { _,_ in
+            browse = false
+            browser.select(chosen,in:store)
+        }
+        .onChange(of:chosen?.hidden) { _,_ in browser.select(chosen,in:store) }
+        .onChange(of:phase) { _,p in
+            if p != .active { browser.current?.view.pauseAllMediaPlayback() }
+        }
+        .onChange(of:store.page) { _,page in
+            if page != .ar { browser.current?.view.pauseAllMediaPlayback() }
+        }
+        .sheet(item:$focus,onDismiss:{
+            inFocus = false
+            browse = false
+        }) { p in
+            PanelFocus(panel:p,browser:browser)
+                .onAppear {
+                    inFocus = true
+                    browser.select(p,in:store)
+                }.presentationDragIndicator(.visible)
+        }
         .sheet(isPresented:$listing) {
             NavigationStack {
                 List {
@@ -127,7 +149,7 @@ struct SpatialView: View {
                         Button("Reposition in this room") { listing = false; rebase = true }
                     }
                     Button("Reset workspace",role:.destructive) { listing = false; reset = true }
-                    Text("Panels autosave. Select a panel to focus, lock or reposition. Tap to select, double-tap to open, drag to move, pinch to resize and rotate with two fingers. A saved room map stores spatial data on this device. Rescan the same area to restore.")
+                    Text("Tap a browser to type. Double-tap for Focus, then swipe down to return the live page to its panel. Choose Browse to use website controls or Move to drag, pinch and rotate. The top edge stays draggable. Save a room map on this iPhone to restore positions on your next visit.")
                 }.litPage().navigationTitle("Panels")
                 .toolbar { ToolbarItem { Button("Done") { listing = false } } }
             }
@@ -165,7 +187,7 @@ struct PanelBuilder: View {
                 Picker("Content",selection:$kind) { ForEach(PanelType.allCases,id:\.self) { Text($0.rawValue) } }
                 if kind == .web || kind == .search {
                     TextField("Google or HTTPS address",text:$address).keyboardType(.webSearch).textInputAutocapitalization(.never).autocorrectionDisabled().glassRow()
-                    Text("Leave blank for Google. Tap the panel to select it, or double-tap to type.").foregroundStyle(.secondary).glassRow()
+                    Text("Leave blank for Google. Tap to type or double-tap to open Focus. Swipe down to return the page to AR.").foregroundStyle(.secondary).glassRow()
                 } else { ProjectPicker(value:$project).glassRow() }
                 if !message.isEmpty { Text(message) }
             }.litPage().navigationTitle("New panel")
@@ -191,11 +213,16 @@ struct PanelFocus: View {
     @Environment(Store.self) var store
     @Environment(\.dismiss) var dismiss
     var panel: Panel
+    @ObservedObject var browser: PanelBrowser
     var body: some View {
         NavigationStack {
             Group {
                 switch panel.type {
-                case .web,.search: Browser(address:panel.url,panel:panel.id)
+                case .web,.search:
+                    if let page = browser.current, page.panelID == panel.id {
+                        Browser(address:panel.url,panel:panel.id,session:page)
+                    } else if panel.hidden { Text("Show this panel to browse.") }
+                    else { ProgressView() }
                 case .detail: if let id = panel.project { Detail(id:id) }
                 case .analytics: Analytics(project:panel.project)
                 default:
@@ -226,6 +253,9 @@ struct RoomView: UIViewRepresentable {
     let signal: Int
     let save: Int
     let paused: Bool
+    let web: WebSession?
+    let browse: Bool
+    @Binding var request: Int
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> ARView {
         let view = ARView(frame:.zero,cameraMode:.ar,automaticallyConfigureSession:false)
@@ -237,19 +267,20 @@ struct RoomView: UIViewRepresentable {
         let capture = c.owner.save != save
         let change = c.owner.paused != paused
         c.owner = self
-        if change {
-            if paused { uiView.session.pause() }
-            else if let config = uiView.session.configuration { c.keys.removeAll(); uiView.session.run(config) }
-        }
+        // Keep tracking during Focus. A sheet transition must not reset the room.
+        if change && !paused { c.keys.removeAll() }
+        c.projection.update()
         if capture { c.capture() }
         c.refresh()
     }
     static func dismantleUIView(_ view: ARView,coordinator: Coordinator) {
         for work in coordinator.textures.values { work.cancel() }
+        coordinator.projection.stop()
         coordinator.tick?.invalidate(); view.session.pause(); view.session.delegate = nil
         view.scene.anchors.removeAll()
     }
-    @MainActor final class Coordinator: NSObject, ARSessionDelegate {
+    @MainActor final class Coordinator: NSObject, ARSessionDelegate, UIGestureRecognizerDelegate {
+        let projection = ProjectedBrowser()
         var owner: RoomView
         weak var view: ARView?
         var tick: Timer?
@@ -292,14 +323,21 @@ struct RoomView: UIViewRepresentable {
             single.require(toFail:double)
             let pan = UIPanGestureRecognizer(target:self,action:#selector(manipulate(_:)))
             pan.maximumNumberOfTouches = 1
-            view.addGestureRecognizer(single)
-            view.addGestureRecognizer(double)
-            view.addGestureRecognizer(pan)
-            view.addGestureRecognizer(UIPinchGestureRecognizer(target:self,action:#selector(manipulate(_:))))
-            view.addGestureRecognizer(UIRotationGestureRecognizer(target:self,action:#selector(manipulate(_:))))
+            let pinch = UIPinchGestureRecognizer(target:self,action:#selector(manipulate(_:)))
+            let rotate = UIRotationGestureRecognizer(target:self,action:#selector(manipulate(_:)))
+            for recognizer:UIGestureRecognizer in [single,double,pan,pinch,rotate] {
+                recognizer.delegate = self
+                view.addGestureRecognizer(recognizer)
+            }
+            projection.install(in:view,room:self)
             tick = Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in
                 Task { @MainActor in self?.refresh() }
             }
+        }
+        func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer, shouldReceive touch:UITouch) -> Bool {
+            if owner.paused { return false }
+            if owner.browse, let target = touch.view, target.isDescendant(of:projection.host) { return false }
+            return true
         }
         nonisolated func session(_ session: ARSession,cameraDidChangeTrackingState camera: ARCamera) {
             let good: Bool, message: String
@@ -382,7 +420,8 @@ struct RoomView: UIViewRepresentable {
                     let progress = r.kind == .project ? owner.store.db.progress(r.id) ?? -1 : -1
                     return "\(r.id)-\(r.updated.timeIntervalSince1970)-\(progress)"
                 }.joined()
-                let key = "\(p)-\(content)-\(owner.store.prefs.theme)-\(owner.selected == p.id)-\(thermal.rawValue)-\(refreshSlot)"
+                let preview = p.browser ? PagePreviews.cache.object(forKey:p.id as NSUUID).map { ObjectIdentifier($0).hashValue } ?? 0 : 0
+                let key = "\(preview)-\(p)-\(content)-\(owner.store.prefs.theme)-\(owner.selected == p.id)-\(thermal.rawValue)-\(refreshSlot)"
                 if keys[p.id] == key { continue }
                 let anchor = AnchorEntity(world:simd_float4x4(values:p.transform))
                 let model = ModelEntity(mesh:.generatePlane(width:0.56,height:0.34,cornerRadius:0.024))
@@ -425,13 +464,15 @@ struct RoomView: UIViewRepresentable {
                 func line(_ text: String,_ y: CGFloat,_ size: CGFloat,_ color: UIColor = .white) {
                     (text as NSString).draw(in:CGRect(x:32,y:y,width:496,height:size*1.35),withAttributes:[.font:UIFont.systemFont(ofSize:size,weight:.semibold),.foregroundColor:color])
                 }
-                line(p.type.rawValue,30,34)
-                if !p.url.isEmpty {
-                    line(URL(string:p.url)?.host ?? "Browser",105,27)
+                line(p.browser ? (URL(string:p.url)?.host ?? "Browser") : p.type.rawValue,22,32)
+                if p.browser {
                     if let image = PagePreviews.cache.object(forKey:p.id as NSUUID) {
-                        let scale = min(490 / image.size.width,175 / image.size.height)
-                        image.draw(in:CGRect(x:32,y:145,width:image.size.width*scale,height:image.size.height*scale))
-                    } else { line("Double-tap to search or play media",180,22,.lightGray) }
+                        let scale = max(530 / image.size.width,250 / image.size.height)
+                        ctx.cgContext.saveGState()
+                        ctx.cgContext.clip(to:CGRect(x:15,y:75,width:530,height:250))
+                        image.draw(in:CGRect(x:15,y:75,width:image.size.width*scale,height:image.size.height*scale))
+                        ctx.cgContext.restoreGState()
+                    } else { line("Tap to browse · Double-tap for Focus",164,22,.lightGray) }
                 } else if rows.isEmpty { line("No matching work",104,25,.lightGray) }
                 for (i,r) in rows.prefix(4).enumerated() {
                     let detail = r.kind.timer ? clockText(r.left(.now)) : owner.store.db.progress(r.id)?.formatted(.percent) ?? r.status.rawValue
@@ -443,7 +484,15 @@ struct RoomView: UIViewRepresentable {
             guard let view, let name = view.entity(at:g.location(in:view))?.name else { return nil }
             return owner.panels.first { $0.id.uuidString == name }
         }
-        @objc func tap(_ g: UITapGestureRecognizer) { owner.selected = hit(g)?.id }
+        @objc func tap(_ g: UITapGestureRecognizer) {
+            guard let p = hit(g) else {
+                view?.endEditing(true)
+                return
+            }
+            let active = owner.selected == p.id
+            owner.selected = p.id
+            if active && p.browser { owner.request += 1 }
+        }
         @objc func openPanel(_ g: UITapGestureRecognizer) {
             guard let panel = hit(g) else { return }
             owner.selected = panel.id; owner.focus = panel
@@ -479,7 +528,10 @@ struct RoomView: UIViewRepresentable {
         func commit(_ p: Panel,onlyEmpty: Bool = false) {
             owner.store.change { db in
                 guard let i = db.workspace.panels.firstIndex(where:{ $0.id == p.id }), !onlyEmpty || db.workspace.panels[i].transform.isEmpty else { return }
-                db.workspace.panels[i] = p
+                // A page may finish loading while a drag is in progress.
+                db.workspace.panels[i].transform = p.transform
+                db.workspace.panels[i].scale = p.scale
+                db.workspace.panels[i].angle = p.angle
             }
         }
     }
