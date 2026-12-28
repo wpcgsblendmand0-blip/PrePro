@@ -112,12 +112,15 @@ struct SpatialView: View {
                             Button(p.normalScale == nil ? "Zoom in" : "Zoom out") { edit(p) { $0.toggleZoom() } }.disabled(p.locked)
                             Button("Duplicate") {
                                 var copy = p; copy.id = UUID(); copy.transform = []; copy.hidden = false; copy.locked = false
+                                copy.centerOnPlacement = nil
                                 add(copy)
                             }.disabled(full)
                             Button(p.hidden ? "Show" : "Minimize") { edit(p) { $0.hidden.toggle() } }
-                            Button("Place in front") { edit(p) { $0.transform = []; $0.hidden = false; $0.angle = 0; $0.scale = 1; $0.normalScale = nil } }.disabled(p.locked)
+                            Button("Place in front") {
+                                edit(p) { $0.requestFrontPlacement() }
+                            }.disabled(p.locked).accessibilityIdentifier("placeInFront")
                             Button("Close panel",role:.destructive) { close = true }
-                        }
+                        }.accessibilityIdentifier("panelOptions")
                     }.buttonStyle(.glass).padding(6).simultaneousGesture(hideGesture)
                 }
             }.padding()
@@ -535,10 +538,11 @@ struct RoomView: UIViewRepresentable {
             }
             let chosen = owner.selected ?? owner.store.db.workspace.selection
             let targets = rows.filter { reset || $0.transform.isEmpty }.sorted { $0.id == chosen && $1.id != chosen }
+            let frontRequests = Set(targets.filter { $0.centerOnPlacement == true }.map(\.id))
             var changes = [UUID:[Float]]()
             let reference = targets.first.flatMap { $0.transform.count == 16 ? simd_float4x4(values:$0.transform) : nil }
             for p in targets {
-                if p.centerOnPlacement == true {
+                if frontRequests.contains(p.id) {
                     let pose = RoomRecovery.frontPose(camera:camera,nearby:centers)
                     changes[p.id] = pose.numbers
                     centers.append(pose.columns.3)
@@ -572,7 +576,11 @@ struct RoomView: UIViewRepresentable {
                 self.needsPlacement = false
                 self.owner.store.change { db in
                     for i in db.workspace.panels.indices {
-                        if let t = changes[db.workspace.panels[i].id] {
+                        let id = db.workspace.panels[i].id
+                        // Let a reset requested after this calculation run on
+                        // the next update with the current camera pose.
+                        if db.workspace.panels[i].centerOnPlacement == true && !frontRequests.contains(id) { continue }
+                        if let t = changes[id] {
                             db.workspace.panels[i].transform = t
                             db.workspace.panels[i].centerOnPlacement = nil
                         }
@@ -582,7 +590,15 @@ struct RoomView: UIViewRepresentable {
             }
         }
         func refresh() {
-            guard let view, adequate, !owner.paused, !view.bounds.isEmpty else { return }
+            guard let view else { return }
+            // A previous drag must not write an old pose over an explicit reset.
+            for p in owner.panels where p.centerOnPlacement == true {
+                if gesture?.id == p.id { gesture = nil }
+                if handPanel?.id == p.id || vector.held == p.id {
+                    handPanel = nil; _ = vector.reset(); pointer = nil
+                }
+            }
+            guard adequate, !owner.paused, !view.bounds.isEmpty else { return }
             let visible = owner.panels.filter { !$0.hidden }
             for id in Array(anchored.keys) where !visible.contains(where:{ $0.id == id }) {
                 anchored.removeValue(forKey:id)?.removeFromParent()
@@ -595,10 +611,12 @@ struct RoomView: UIViewRepresentable {
             for p in visible where p.transform.count == 16 {
                 // Replacing the anchor also resets its local axes. Otherwise
                 // the previous anchor's orientation survives a front reset.
-                if let previous = positions[p.id], previous != p.transform,
-                   previous.prefix(12) != p.transform.prefix(12) {
-                    anchored.removeValue(forKey:p.id)?.removeFromParent()
-                    positions.removeValue(forKey:p.id)
+                if let old = anchored[p.id], positions[p.id] != p.transform {
+                    let previous = positions[p.id] ?? old.transformMatrix(relativeTo:nil).numbers
+                    if previous.prefix(12) != p.transform.prefix(12) {
+                        anchored.removeValue(forKey:p.id)?.removeFromParent()
+                        positions.removeValue(forKey:p.id)
+                    }
                 }
                 if anchored[p.id] == nil {
                     let anchor = AnchorEntity(world:simd_float4x4(values:p.transform))
@@ -637,13 +655,13 @@ struct RoomView: UIViewRepresentable {
             switch event {
             case .select(let id):
                 owner.selected = id
-                guard let p = owner.panels.first(where:{ $0.id == id }), !p.locked,
+                guard let p = owner.panels.first(where:{ $0.id == id }), !p.locked, p.transform.count == 16,
                       let aim = pointer, let ray = view.ray(through:aim), let model = anchored[id]?.children.first else { return }
                 let origin = model.position(relativeTo:nil)
                 handDistance = max(0.2,simd_distance(ray.origin,origin))
                 handOffset = origin - (ray.origin + ray.direction*handDistance)
             case .drag(let id):
-                guard var p = handPanel ?? owner.panels.first(where:{ $0.id == id }), !p.locked, p.id == id,
+                guard var p = handPanel ?? owner.panels.first(where:{ $0.id == id }), !p.locked, p.id == id, p.transform.count == 16,
                       let aim = pointer, let ray = view.ray(through:aim), let model = anchored[id]?.children.first else { return }
                 let target = ray.origin + ray.direction*handDistance + handOffset
                 let world = simd_mix(model.position(relativeTo:nil),target,SIMD3<Float>(repeating:0.56))
@@ -707,7 +725,7 @@ struct RoomView: UIViewRepresentable {
             if g.state == .began {
                 endHand()
                 let fallback = g is UIPanGestureRecognizer ? nil : owner.panels.first { $0.id == owner.selected && !$0.hidden }
-                guard let p = hit(g) ?? fallback, !p.locked else { return }
+                guard let p = hit(g) ?? fallback, !p.locked, p.transform.count == 16 else { return }
                 owner.selected = p.id; gesture = p
             }
             guard var p = gesture, let anchor = anchored[p.id], let model = anchor.children.first else { return }
@@ -732,11 +750,10 @@ struct RoomView: UIViewRepresentable {
                 if g.state == .ended { commit(p) } else { refresh() }
             }
         }
-        func commit(_ p: Panel,onlyEmpty: Bool = false) {
+        func commit(_ p: Panel) {
             owner.store.change { db in
                 guard let i = db.workspace.panels.firstIndex(where:{ $0.id == p.id }),
-                      db.workspace.panels[i].centerOnPlacement != true,
-                      !onlyEmpty || db.workspace.panels[i].transform.isEmpty else { return }
+                      db.workspace.panels[i].centerOnPlacement != true else { return }
                 // A page may finish loading while a drag is in progress.
                 db.workspace.panels[i].transform = p.transform
                 db.workspace.panels[i].scale = p.scale

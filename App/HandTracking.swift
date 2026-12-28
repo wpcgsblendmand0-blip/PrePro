@@ -143,7 +143,10 @@ struct PeopleMatte {
             // A detached hand is sometimes absent from the person matte.
             // Palm width provides a coarse proximity estimate without LiDAR.
             let estimate = 0.082 * size.width / max(1,hand.palm)
-            if estimate < depth {
+            // Palm size is a coarse depth cue. Fade through the crossing
+            // instead of toggling the entire hand silhouette in one frame.
+            let fraction = max(0,min(1,(depth-estimate+0.04)/0.08))
+            if fraction > 0 {
                 func local(_ screen:CGPoint) -> CGPoint? {
                     guard let p = map.unproject(screen) else { return nil }
                     return CGPoint(x:p.x/stepX,y:p.y/stepY)
@@ -153,7 +156,8 @@ struct PeopleMatte {
                 ctx.translateBy(x:0,y:CGFloat(h)); ctx.scaleBy(x:1,y:-1)
                 ctx.setAllowsAntialiasing(true)
                 ctx.setShouldAntialias(true)
-                ctx.setBlendMode(.clear)
+                ctx.setBlendMode(.destinationOut)
+                ctx.setAlpha(fraction*fraction*(3-2*fraction))
                 ctx.setLineCap(.round); ctx.setLineJoin(.round)
                 let span = hypot(map.a-map.tx*map.u,map.b-map.ty*map.u)
                 ctx.setLineWidth(min(fine ? 56 : 28,max(1,0.19*hand.palm/max(span*stepX,0.01))))

@@ -29,6 +29,12 @@ final class LayeringTests: XCTestCase {
         let map = try XCTUnwrap(PlaneProjection(size:size,origin:.init(point:.zero,depth:1),
             right:.init(point:CGPoint(x:128,y:0),depth:1),bottom:.init(point:CGPoint(x:0,y:78),depth:1)))
         XCTAssertNil(people.mask(map,depth:0.25,window:size))
+        // A person two centimetres beyond the plane sits halfway through
+        // the depth transition, far from the spatial boundary at x = 64.
+        let halfway = try XCTUnwrap(people.mask(map,depth:0.48,window:size))
+        let halfData = try XCTUnwrap(halfway.dataProvider?.data)
+        let halfBytes = try XCTUnwrap(CFDataGetBytePtr(halfData))
+        XCTAssertTrue((126...129).contains(Int(halfBytes[4*12+3])))
         let image = try XCTUnwrap(people.mask(map,depth:1,window:size))
         let bytes = try XCTUnwrap(image.dataProvider?.data)
         let raw = try XCTUnwrap(CFDataGetBytePtr(bytes))
@@ -55,10 +61,17 @@ final class LayeringTests: XCTestCase {
         XCTAssertEqual(image.width,256)
         let data = try XCTUnwrap(image.dataProvider?.data)
         let pixels = try XCTUnwrap(CFDataGetBytePtr(data))
-        let row = (0..<256).map { pixels[78*image.bytesPerRow+4*$0+3] }
+        let start = 78*image.bytesPerRow+3
+        let row = (0..<256).map { pixels[start+4*$0] }
         XCTAssertEqual(row[0],255)
         XCTAssertEqual(row[127],0)
         XCTAssertGreaterThanOrEqual(row.filter { $0 > 0 && $0 < 255 }.count,6)
+        let crossing = 0.082 * size.width / hand.palm
+        let half = try XCTUnwrap(matte.mask(map,depth:crossing,window:size,fine:true))
+        let halfData = try XCTUnwrap(half.dataProvider?.data)
+        let halfPixels = try XCTUnwrap(CFDataGetBytePtr(halfData))
+        XCTAssertTrue((124...131).contains(Int(halfPixels[start+4*127])))
+        XCTAssertNil(matte.mask(map,depth:crossing-0.06,window:size,fine:true))
     }
 }
 #endif

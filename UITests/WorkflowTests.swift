@@ -83,7 +83,20 @@ final class WorkflowTests: XCTestCase {
         XCTAssertTrue(ar.waitForExistence(timeout:5))
         add.tap()
         XCTAssertTrue(app.navigationBars["New panel"].waitForExistence(timeout:5))
-        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["projectsPanel"].firstMatch.tap()
+        app.buttons["Place"].firstMatch.tap()
+        let more = app.buttons["panelOptions"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout:5))
+        more.tap()
+        app.buttons["Minimize"].firstMatch.tap()
+        let focus = app.buttons["Focus"].firstMatch
+        XCTAssertTrue(focus.waitForExistence(timeout:5))
+        XCTAssertFalse(focus.isEnabled)
+        more.tap()
+        let reset = app.buttons["placeInFront"].firstMatch
+        XCTAssertTrue(reset.waitForExistence(timeout:5))
+        reset.tap()
+        XCTAssertTrue(focus.isEnabled)
     }
     @MainActor func testDestinationsAndCreation() throws {
         let app = XCUIApplication()

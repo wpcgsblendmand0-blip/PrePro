@@ -105,6 +105,7 @@ struct PlaneSearch: View {
         layer.cornerRadius = 19
         layer.cornerCurve = .continuous
         layer.masksToBounds = true
+        layer.allowsEdgeAntialiasing = true
         isUserInteractionEnabled = false
         isHidden = true
         glass.frame = bounds
@@ -145,7 +146,7 @@ struct PlaneSearch: View {
             if page.view.superview !== web { web.detach(); web.mount(page.view) }
         } else { web.detach() }
         web.isHidden = !visible
-        isUserInteractionEnabled = active && visible && state.browse
+        isUserInteractionEnabled = active && visible && state.browse && !state.clean
         preview.image = p.browser && !visible ? PagePreviews.cache.object(forKey:p.id as NSUUID) : nil
         preview.isHidden = preview.image == nil
         title.isHidden = p.browser
@@ -285,7 +286,12 @@ struct PlaneSearch: View {
         let sorted = windows.keys.sorted {
             let da = ((windows[$0]?.distance ?? 0)*100).rounded()
             let db = ((windows[$1]?.distance ?? 0)*100).rounded()
-            if da == db { return $0.uuidString < $1.uuidString }
+            if da == db {
+                // Put the selected window on top at the minimum placement distance.
+                if $0 == room.owner.selected { return false }
+                if $1 == room.owner.selected { return true }
+                return $0.uuidString < $1.uuidString
+            }
             return da > db
         }
         if sorted != order {
