@@ -1,18 +1,24 @@
 # Acceptance log
 
-PASS requires observed behavior or a specific checked artifact. Each group includes all of its unverified interactions. A source check alone never establishes runtime behavior.
+[Build 7 evidence](Report.md) · [Workflow 52312618597](https://github.com/wpcgsblendmand0-blip/PrePro/actions/runs/52312618597)
 
-|Gate|Scope|Evidence|Result|
+PASS applies only to the named checks. Hardware claims require separate tests.
+
+|Area|Checked behavior|Evidence|Result|
 |---|---|---|---|
-|A|iPhone app, extension, unit and UI test declarations, portrait plist|Tools/check.py|PASS|
-|A|Local store, navigation, lock, launch|Awaiting Apple build|NOT TESTED|
-|B|Parent restore, task progress, cyclic prerequisites, invalid backup|Docs/Core.log testIntegrity|PASS|
-|B|Editors, Studio versioning, filters, contextual and bulk actions|App/Editor.swift and Records.swift|NOT TESTED|
-|C|Inclusive and stepped ranges, examples, paused clock, estimate revision and confirmation|Docs/Core.log testRange and testClockAndRevision|PASS|
-|F|15 distinct panel types survive round trip and 16th rejected|Docs/Core.log testPanels|PASS|
-|C|Dashboard, Planner, conflict lists and bounded alert planning|PlanningTests and App/Dashboard.swift|NOT TESTED|
-|C|Recurrence DST and month boundary, conflicts, reminders capped at 48, leap day expiry|Docs/Planning.log|PASS|
-|D|Themes, original icons, widgets, App Intents, Live Activity views|Artwork, Shared and Widgets|NOT TESTED|
-|E|On-device recognition, voice preview, insights, Spotlight, HTTPS browser, local permissions, ActivityKit|App/Assistant.swift Browser.swift Services.swift|NOT TESTED|
-|F|ARKit world tracking, manipulations, ARWorldMap, privacy controls, workload|Supported physical iPhone unavailable|BLOCKED|
-|G|App and extension integration, simulator, unsigned build and UI workflow|CI to run|NOT TESTED|
+|A|iPhone portrait app and widget extension, compiled catalog, 15 alternate icons|Tools/verify.py, package.log|PASS|
+|A|Launch, navigation, saved appearance, project persistence|WorkflowTests.testSettingsRoutesAndPersistence and testDestinationsAndCreation|PASS|
+|A|Four and six digit entry, password setup, relaunch, unlock, disable, relaunch|WorkflowTests.testUncommittedLockSetup and testZPasswordRemovalPersists|PASS|
+|B|Project and story creation, project panel navigation and render access|WorkflowTests.testStudioAndStory and testWorkspaceProjectPanel|PASS|
+|B|Parent restore, duplicate, data validation, dependencies and backup protection|DomainTests, IntegrityTests, AppleIntegrationTests|PASS|
+|B|Every filter, bulk action, text revision and production metadata combination|TestPlan.md|NOT TESTED|
+|C|Stepped estimates, actual frame reports, pause, resume and confirmation|DomainTests, WorkflowTests.testDestinationsAndCreation|PASS|
+|C|Planner drag, calendar changes, deadlines, caps, retention and empty Home cards|PlanningTests, WorkflowTests.testPlannerMove|PASS|
+|D|Screen navigation, widget filtering, sensitive details excluded from snapshot|AppleIntegrationTests and WorkflowTests|PASS|
+|D|Widget and icon installation, Dynamic Island, notification and alarm delivery, Face ID|Requires a signed iPhone build|BLOCKED|
+|E|Input policy, exact browser destination, WebKit page transfer, swipe and reopen Focus|BrowserTests, WorkflowTests.testWebPanelAndFocusDismissal|PASS|
+|E|Siri commands, speech locales, Spotlight and protected players|TestPlan.md|NOT TESTED|
+|F|Fifteen panel types round trip, limit, front projection, inverse hits, gesture state and synthetic person depth|DomainTests, ProjectionTests, VectorTests, LayeringTests|PASS|
+|F|World tracking, hand detection, actual person layering, room relocalization, thermals and jitter|Requires a supported physical iPhone|BLOCKED|
+|G|Simulator and device compilation, tests and unsigned packaging|Workflow 52312618597 and local checksum|PASS|
+|G|Signed installation and distribution|No signing identity or profiles supplied|BLOCKED|
