@@ -214,4 +214,46 @@ final class WorkflowTests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(setup.waitForExistence(timeout:5))
     }
+    #if targetEnvironment(simulator)
+    @MainActor func testZPasswordRemovalPersists() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        func passwordRow(_ title:String) -> XCUIElement {
+            let settings = app.tabBars.buttons["Settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout:15))
+            settings.tap()
+            let row = app.buttons[title].firstMatch
+            for _ in 0..<4 {
+                if row.isHittable { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(row.isHittable)
+            return row
+        }
+        func enter() {
+            XCTAssertTrue(app.buttons["digit4"].waitForExistence(timeout:6))
+            for i in [4,3,2,1] { app.buttons["digit"+String(i)].tap() }
+        }
+        passwordRow("Set up password").tap()
+        XCTAssertTrue(app.buttons["4 digits"].waitForExistence(timeout:6))
+        app.buttons["4 digits"].tap(); app.buttons["Continue"].tap()
+        enter()
+        XCTAssertTrue(app.staticTexts["Enter again"].waitForExistence(timeout:6))
+        enter()
+        XCTAssertTrue(app.buttons["App lock"].firstMatch.waitForExistence(timeout:10))
+        app.terminate(); app.launch()
+        XCTAssertTrue(app.staticTexts["Unlock PrePro"].waitForExistence(timeout:10))
+        enter()
+        passwordRow("App lock").tap()
+        let disable = app.buttons["Disable password"]
+        XCTAssertTrue(disable.waitForExistence(timeout:6)); disable.tap()
+        enter()
+        let confirm = app.buttons["confirmDisable"]
+        XCTAssertTrue(confirm.waitForExistence(timeout:8)); confirm.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout:8))
+        app.terminate(); app.launch()
+        XCTAssertTrue(passwordRow("Set up password").isHittable)
+    }
+    #endif
 }

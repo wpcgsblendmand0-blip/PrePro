@@ -47,10 +47,7 @@ struct SpatialView: View {
     @State private var listing = false
     @State private var reset = false
     @State private var close = false
-    @State private var rebase = false
-    @State private var missing = Set<UUID>()
     @State private var session = UUID()
-    @State private var save = 0
     @Environment(\.openURL) var open
     var panels: [Panel] { store.db.workspace.panels }
     var chosen: Panel? { panels.first { $0.id == selected } }
@@ -59,7 +56,7 @@ struct SpatialView: View {
     var body: some View {
         ZStack {
             if store.page == .ar && phase == .active && available && !store.locked {
-                RoomView(store:store,selected:$selected,status:$status,focus:$focus,format:$format,panels:panels,signal:store.signal,save:save,paused:focus != nil || inFocus,web:browser.current,browse:browse,request:$request,missing:$missing)
+                RoomView(store:store,selected:$selected,status:$status,focus:$focus,format:$format,panels:panels,signal:store.signal,paused:focus != nil || inFocus || adding || listing || close || reset,pages:browser.pages,browse:browse,request:$request)
                     .id(session).ignoresSafeArea()
             } else if !available {
                 CanvasLight()
@@ -82,30 +79,25 @@ struct SpatialView: View {
                 }
                 if full { Text("Close a panel to add another.").padding(8).glassEffect() }
                 if available {
-                    if !missing.isEmpty {
-                        Button("Reposition saved panels",systemImage:"move.3d") { rebase = true }.buttonStyle(.glass)
-                    }
                     Text(status).font(.subheadline).multilineTextAlignment(.center).padding(12).crystal().allowsHitTesting(false)
                     if !format.isEmpty { Text(format).font(.footnote.monospacedDigit()).padding(9).glassEffect() }
                 }
                 Spacer()
                 if let p = chosen {
-                    if missing.contains(p.id) && available && !p.locked {
-                        Button("Place here",systemImage:"viewfinder") { edit(p) { $0.transform = []; $0.hidden = false } }
-                            .buttonStyle(.glassProminent)
-                    } else if let page = browser.current, page.panelID == p.id && available {
+                    if let page = browser.current, page.panelID == p.id && available {
                         PlaneSearch(session:page,browse:$browse,request:request).id(p.id)
                     }
                     HStack {
                         Button("Focus",systemImage:"arrow.up.left.and.arrow.down.right") { focus = p }.disabled(p.hidden).accessibilityLabel("Focus")
                         Button(p.locked ? "Unlock" : "Lock",systemImage:p.locked ? "lock.open" : "lock") { edit(p) { $0.locked.toggle() } }
                         Menu("More",systemImage:"ellipsis") {
+                            Button(p.normalScale == nil ? "Zoom in" : "Zoom out") { edit(p) { $0.toggleZoom() } }.disabled(p.locked)
                             Button("Duplicate") {
                                 var copy = p; copy.id = UUID(); copy.transform = []; copy.hidden = false; copy.locked = false
                                 add(copy)
                             }.disabled(full)
                             Button(p.hidden ? "Show" : "Minimize") { edit(p) { $0.hidden.toggle() } }
-                            Button("Place in front") { edit(p) { $0.transform = []; $0.hidden = false; $0.angle = 0; $0.scale = 1 } }.disabled(p.locked)
+                            Button("Place in front") { edit(p) { $0.transform = []; $0.hidden = false; $0.angle = 0; $0.scale = 1; $0.normalScale = nil } }.disabled(p.locked)
                             Button("Close panel",role:.destructive) { close = true }
                         }
                     }.buttonStyle(.glass).padding(6)
@@ -113,7 +105,12 @@ struct SpatialView: View {
             }.padding()
         }.toolbar(.hidden,for:.navigationBar)
         .task(id:store.page == .ar && phase == .active) {
-            guard store.page == .ar && phase == .active && ARWorldTrackingConfiguration.isSupported else { return }
+            guard store.page == .ar && phase == .active else { return }
+            if chosen == nil {
+                let remembered = panels.first { $0.id == store.db.workspace.selection && !$0.hidden }
+                selected = remembered?.id ?? panels.first(where:{ !$0.hidden })?.id
+            }
+            guard ARWorldTrackingConfiguration.isSupported else { return }
             if AVCaptureDevice.authorizationStatus(for:.video) == .notDetermined { _ = await AVCaptureDevice.requestAccess(for:.video) }
             permission = AVCaptureDevice.authorizationStatus(for:.video)
         }
@@ -121,13 +118,14 @@ struct SpatialView: View {
         .onChange(of:chosen?.id,initial:true) { _,_ in
             browse = false
             browser.select(chosen,in:store)
+            if let selected, chosen != nil { store.change { $0.workspace.selection = selected } }
         }
         .onChange(of:chosen?.hidden) { _,_ in browser.select(chosen,in:store) }
         .onChange(of:phase) { _,p in
-            if p != .active { browser.current?.view.pauseAllMediaPlayback() }
+            if p != .active { browser.suspend() }
         }
         .onChange(of:store.page) { _,page in
-            if page != .ar { browser.current?.view.pauseAllMediaPlayback() }
+            if page != .ar { browser.suspend() }
         }
         .sheet(item:$focus,onDismiss:{
             inFocus = false
@@ -151,12 +149,11 @@ struct SpatialView: View {
                         }
                     }
                     if available {
-                        Button("Save room map") { save += 1; listing = false }
-                        Button("Retry tracking") { session = UUID(); listing = false }
-                        Button("Reposition in this room") { listing = false; rebase = true }
+                        Label("Automatic tracking",systemImage:"viewfinder").glassRow(.teal)
+                        Text("PrePro detects surfaces and restores your layout. Move slowly while it locates the room.").glassRow()
                     }
                     Button("Reset workspace",role:.destructive) { listing = false; reset = true }
-                    Text("Tap a browser to type. Double-tap for Focus, then swipe down to return the live page to its panel. Choose Browse to use website controls or Move to drag, pinch and rotate. The top edge stays draggable. Save a room map on this iPhone to restore positions on your next visit.")
+                    Text("Tap a browser to type. Double-tap for Focus, then swipe down to return the live page to its panel. Choose Browse to use website controls or Move to drag, pinch and rotate. In Settings → Assistant and AR, enable Vector gestures. Pinch once to select, hold to move or pinch twice to zoom.")
                 }.litPage().navigationTitle("Panels")
                 .toolbar { ToolbarItem { Button("Done") { listing = false } } }
             }
@@ -166,11 +163,6 @@ struct SpatialView: View {
         }
         .confirmationDialog("Remove all panels and the saved map?",isPresented:$reset,titleVisibility:.visible) {
             Button("Reset",role:.destructive) { if store.change({ $0.workspace = Workspace() }) { RoomMap.remove(); session = UUID(); selected = nil } }
-        }
-        .confirmationDialog("Clear the map and reposition all panels, including locked panels?",isPresented:$rebase,titleVisibility:.visible) {
-            Button("Reposition",role:.destructive) {
-                if store.change({ db in for i in db.workspace.panels.indices { db.workspace.panels[i].transform = [] } }) { RoomMap.remove(); session = UUID() }
-            }
         }
     }
     func add(_ panel: Panel) {
@@ -221,6 +213,20 @@ struct PanelFocus: View {
     @Environment(\.dismiss) var dismiss
     var panel: Panel
     @ObservedObject var browser: PanelBrowser
+    @State private var draft: Record?
+    var newKind: Kind? {
+        switch panel.type {
+        case .projects,.detail: return .project
+        case .daily,.custom,.completed,.pending: return .task
+        case .milestones: return .milestone
+        case .notes: return .note
+        case .renders: return .render
+        case .stories: return .story
+        case .focus: return .focus
+        case .planner: return .block
+        default: return nil
+        }
+    }
     var body: some View {
         NavigationStack {
             Group {
@@ -230,15 +236,28 @@ struct PanelFocus: View {
                         Browser(address:panel.url,panel:panel.id,session:page)
                     } else if panel.hidden { Text("Show this panel to browse.") }
                     else { ProgressView() }
-                case .detail: if let id = panel.project { Detail(id:id) }
+                case .detail:
+                    if let id = panel.project, store.db.get(id)?.deleted == nil, store.db.get(id) != nil { Detail(id:id) }
+                    else { ContentUnavailableView("Choose a project",systemImage:"folder",description:Text("Open the Projects panel to choose your work.")) }
                 case .analytics: Analytics(project:panel.project)
                 default:
                     let rows = store.db.panelData(panel)
-                    List(rows) { RecordLink(r:$0) }
-                        .overlay { if rows.isEmpty { ContentUnavailableView("No matching work",systemImage:"rectangle") } }
+                    List {
+                        if let kind = newKind {
+                            Button("New "+kind.rawValue,systemImage:"plus") { draft = store.draft(kind,project:panel.project) }
+                                .glassRow(.blue)
+                        }
+                        if rows.isEmpty { ContentUnavailableView("No matching work",systemImage:"rectangle").glassRow() }
+                        ForEach(rows) { r in
+                            NavigationLink { Detail(id:r.id) } label: {
+                                RecordRow(r:r,showJobs:false).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                            }.glassRow(r.kind.hue).accessibilityIdentifier("focusItem")
+                        }
+                    }.litPage()
                 }
             }.navigationTitle(panel.type.rawValue).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { dismiss() } } }
+                .sheet(item:$draft) { Editor(r:$0) }
         }
     }
 }
@@ -258,12 +277,10 @@ struct RoomView: UIViewRepresentable {
     @Binding var format: String
     let panels: [Panel]
     let signal: Int
-    let save: Int
     let paused: Bool
-    let web: WebSession?
+    let pages: [UUID:WebSession]
     let browse: Bool
     @Binding var request: Int
-    @Binding var missing: Set<UUID>
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> ARView {
         let view = ARView(frame:.zero,cameraMode:.ar,automaticallyConfigureSession:false)
@@ -272,39 +289,52 @@ struct RoomView: UIViewRepresentable {
     }
     func updateUIView(_ uiView: ARView,context: Context) {
         let c = context.coordinator
-        let capture = c.owner.save != save
-        let change = c.owner.paused != paused
+        if paused && !c.owner.paused { c.endHand() }
         c.owner = self
-        // Keep tracking during Focus. A sheet transition must not reset the room.
-        if change && !paused { c.keys.removeAll() }
-        c.projection.update()
-        if capture { c.capture() }
         c.refresh()
+        c.projection.update()
     }
     static func dismantleUIView(_ view: ARView,coordinator: Coordinator) {
-        for work in coordinator.textures.values { work.cancel() }
+        coordinator.endHand()
+        coordinator.view = nil
         coordinator.projection.stop()
         coordinator.tick?.invalidate(); view.session.pause(); view.session.delegate = nil
         view.scene.anchors.removeAll()
     }
     @MainActor final class Coordinator: NSObject, ARSessionDelegate, UIGestureRecognizerDelegate {
-        let projection = ProjectedBrowser()
+        let projection = WindowProjector()
         var owner: RoomView
         weak var view: ARView?
         var tick: Timer?
         var anchored = [UUID:AnchorEntity]()
-        var keys = [UUID:String]()
-        var textures = [UUID:Task<Void,Never>]()
-        var unplaced = Set<UUID>()
+        var positions = [UUID:[Float]]()
         var adequate = false
         var gesture: Panel?
         var offset = SIMD3<Float>.zero
-        var lastThermal = ProcessInfo.processInfo.thermalState
+        var vector = VectorGesture()
+        var pointer: CGPoint?
+        var handPanel: Panel?
+        var handOffset = SIMD3<Float>.zero
+        var handDistance:Float = 1
+        var start = CACurrentMediaTime()
+        var tryingMap = false
+        var needsPlacement = false
+        var placing = false
+        var saving = false
+        var lastMap:Double = -100
+        var lastRetry:Double = -100
         init(_ owner: RoomView) { self.owner = owner }
         func run(_ view: ARView) {
             self.view = view
             let config = ARWorldTrackingConfiguration()
             config.planeDetection = [.horizontal,.vertical]
+            if owner.store.prefs.usesLayering {
+                if ARWorldTrackingConfiguration.supportsFrameSemantics(.personSegmentationWithDepth) {
+                    config.frameSemantics.insert(.personSegmentationWithDepth)
+                } else if ARWorldTrackingConfiguration.supportsFrameSemantics(.personSegmentation) {
+                    config.frameSemantics.insert(.personSegmentation)
+                }
+            }
             let priority = owner.store.prefs.cameraPreference ?? 0
             let formats = ARWorldTrackingConfiguration.supportedVideoFormats
             if priority != 2 {
@@ -322,13 +352,11 @@ struct RoomView: UIViewRepresentable {
             let f = config.videoFormat
             let formatLabel = "\(Int(f.imageResolution.width)) × \(Int(f.imageResolution.height)) · \(f.framesPerSecond) fps camera"
             Task { @MainActor in self.owner.format = formatLabel }
-            config.initialWorldMap = RoomMap.read()
-            // Old transforms have no meaning in a fresh world. Defer only
-            // those panels so the user can still place a new browser.
-            if config.initialWorldMap == nil {
-                unplaced = Set(owner.panels.filter { !$0.transform.isEmpty }.map(\.id))
+            if owner.store.prefs.rememberRoom != false && !owner.panels.isEmpty {
+                config.initialWorldMap = RoomMap.read()
             }
-            Task { @MainActor in self.owner.missing = self.unplaced }
+            tryingMap = config.initialWorldMap != nil
+            needsPlacement = !tryingMap && owner.panels.contains { !$0.transform.isEmpty }
             view.session.delegate = self
             view.session.run(config)
             let single = UITapGestureRecognizer(target:self,action:#selector(tap(_:)))
@@ -344,165 +372,220 @@ struct RoomView: UIViewRepresentable {
                 view.addGestureRecognizer(recognizer)
             }
             projection.install(in:view,room:self)
-            tick = Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in
-                Task { @MainActor in self?.refresh() }
+            tick = Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] _ in
+                Task { @MainActor in self?.maintain() }
             }
         }
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer, shouldReceive touch:UITouch) -> Bool {
             if owner.paused { return false }
-            if owner.browse, let target = touch.view, target.isDescendant(of:projection.host) { return false }
+            if owner.browse, let target = touch.view, projection.isBrowsing(target) { return false }
             return true
         }
         nonisolated func session(_ session: ARSession,cameraDidChangeTrackingState camera: ARCamera) {
             let good: Bool, message: String
             switch camera.trackingState {
             case .normal: good = true; message = "Tap to select · Double-tap to open"
-            case .limited(.relocalizing): good = false; message = "Scan the saved room or choose Reposition."
+            case .limited(.relocalizing): good = false; message = "Finding your room…"
             case .limited: good = false; message = "Tracking limited. Move slowly in better light."
-            case .notAvailable: good = false; message = "Tracking unavailable. Retry from Panels."
+            case .notAvailable: good = false; message = "Looking for a surface…"
             }
             Task { @MainActor in
                 self.adequate = good
+                if good { self.tryingMap = false }
                 self.owner.status = message
                 self.refresh()
             }
         }
         nonisolated func sessionWasInterrupted(_ session: ARSession) {
-            Task { @MainActor in self.adequate = false; self.owner.status = "Tracking interrupted. Retry from Panels." }
+            Task { @MainActor in self.adequate = false; self.owner.status = "Waiting for camera access…" }
         }
         nonisolated func sessionInterruptionEnded(_ session: ARSession) {
-            Task { @MainActor in self.owner.status = "Scan the room or retry tracking." }
+            Task { @MainActor in self.owner.status = "Recovering your layout…" }
         }
         nonisolated func session(_ session: ARSession,didFailWithError error: Error) {
-            Task { @MainActor in self.adequate = false; self.owner.status = "Session failed. Retry from Panels." }
+            Task { @MainActor in self.adequate = false; self.owner.status = "Restoring camera tracking…"; self.restart() }
         }
-        func capture() {
-            guard unplaced.isEmpty else {
-                Task { @MainActor in self.owner.status = "Reposition the saved panels before saving this room." }
+        func restart() {
+            guard let view, let config = view.session.configuration as? ARWorldTrackingConfiguration,
+                  CACurrentMediaTime()-lastRetry > 8 else { return }
+            lastRetry = CACurrentMediaTime()
+            tryingMap = false; needsPlacement = true
+            adequate = false
+            endHand(); gesture = nil
+            config.initialWorldMap = nil
+            // Let the system pick a compatible format after a session failure.
+            let automatic = ARWorldTrackingConfiguration()
+            automatic.planeDetection = config.planeDetection
+            automatic.frameSemantics = config.frameSemantics
+            view.session.run(automatic,options:[.resetTracking,.removeExistingAnchors])
+            for node in anchored.values { node.removeFromParent() }
+            anchored.removeAll(); positions.removeAll()
+            projection.update()
+        }
+
+        func maintain() {
+            guard let view else { return }
+            let now = CACurrentMediaTime()
+            if RoomRecovery.shouldRestart(tryingMap:tryingMap,normal:adequate,elapsed:now-start) {
+                restart()
                 return
             }
-            guard adequate else { Task { @MainActor in self.owner.status = "Scan more of the room first." }; return }
-            view?.session.getCurrentWorldMap { [weak self] map,error in
-                Task { @MainActor in
-                    guard let self, self.view != nil else { return }
-                    do {
-                        guard let map else { throw Issue("Scan more of the room and retry.") }
-                        let data = try NSKeyedArchiver.archivedData(withRootObject:map,requiringSecureCoding:true)
-                        try data.write(to:RoomMap.url,options:[.atomic,.completeFileProtection])
-                        self.owner.status = "Room map saved."
-                    } catch { self.owner.status = error.localizedDescription }
+            if let frame = view.session.currentFrame, case .normal = frame.camera.trackingState {
+                if !adequate { adequate = true; tryingMap = false; owner.status = "Tracking ready" }
+                if !needsPlacement && !placing && !owner.panels.isEmpty && !saving &&
+                    owner.store.prefs.rememberRoom != false && now-lastMap > 24 &&
+                    (frame.worldMappingStatus == .mapped || frame.worldMappingStatus == .extending) {
+                    saving = true
+                    lastMap = now
+                    let workspace = owner.store.db.workspace.id
+                    let retry = lastRetry
+                    view.session.getCurrentWorldMap { [weak self] map,_ in
+                        let data = map.flatMap { try? NSKeyedArchiver.archivedData(withRootObject:$0,requiringSecureCoding:true) }
+                        Task { @MainActor in
+                            guard let self else { return }
+                            self.saving = false
+                            guard self.view != nil, self.lastRetry == retry, self.owner.store.prefs.rememberRoom != false,
+                                  self.owner.store.db.workspace.id == workspace else { return }
+                            do {
+                                guard let data else { self.lastMap = 0; return }
+                                try data.write(to:RoomMap.url,options:[.atomic,.completeFileProtection])
+                                var url = RoomMap.url
+                                var attrs = URLResourceValues(); attrs.isExcludedFromBackup = true
+                                try? url.setResourceValues(attrs)
+                            } catch { self.owner.status = "Couldn't save the room on this iPhone." }
+                        }
+                    }
+                }
+            }
+            if !adequate { endHand() }
+            refresh()
+            projection.update()
+        }
+
+        func place(_ rows:[Panel],in view:ARView) {
+            guard !placing else { return }
+            var base = view.session.currentFrame?.camera.viewMatrix(for:.portrait).inverse ?? view.cameraTransform.matrix
+            let point = CGPoint(x:view.bounds.midX,y:view.bounds.midY)
+            let hit = view.raycast(from:point,allowing:.estimatedPlane,alignment:.any).first
+            if let hit, (0.8...1.8).contains(simd_distance(hit.worldTransform.columns.3,base.columns.3)) {
+                base.columns.3 = hit.worldTransform.columns.3
+            } else { base.columns.3 = base * SIMD4<Float>(0,0,-1.18,1) }
+            let reset = needsPlacement
+            var centers = rows.compactMap { p -> SIMD4<Float>? in
+                !reset && p.transform.count == 16 ? simd_float4x4(values:p.transform).columns.3 : nil
+            }
+            let chosen = owner.selected ?? owner.store.db.workspace.selection
+            let targets = rows.filter { reset || $0.transform.isEmpty }.sorted { $0.id == chosen && $1.id != chosen }
+            var changes = [UUID:[Float]]()
+            for p in targets {
+                var t = base
+                for n in 0..<15 {
+                    let slot = RoomRecovery.slot(n)
+                    t.columns.3 = base.columns.3 + base.columns.0 * (Float(slot.column)*0.60) + base.columns.1 * (Float(slot.row)*0.38)
+                    let position = t.columns.3
+                    if !centers.contains(where:{ simd_distance(position,$0) < 0.33 }) { break }
+                }
+                centers.append(t.columns.3)
+                changes[p.id] = t.numbers
+            }
+            placing = true
+            Task { @MainActor [weak self] in
+                guard let self, self.view != nil else { return }
+                defer { self.placing = false }
+                if reset { RoomMap.remove() }
+                self.needsPlacement = false
+                self.owner.store.change { db in
+                    for i in db.workspace.panels.indices {
+                        if let t = changes[db.workspace.panels[i].id] { db.workspace.panels[i].transform = t }
+                        else if reset { db.workspace.panels[i].transform = [] }
+                    }
                 }
             }
         }
         func refresh() {
-            guard let view, adequate, gesture == nil, !owner.paused, view.bounds.width > 0 else { return }
-            let thermal = ProcessInfo.processInfo.thermalState
-            if thermal != lastThermal {
-                lastThermal = thermal
-                Task { @MainActor in self.owner.status = thermal.rawValue >= 2 ? "Device warm. Reduced panel quality." : "Tracking ready." }
-            }
-            unplaced.formIntersection(owner.panels.filter { !$0.transform.isEmpty }.map(\.id))
-            if owner.missing != unplaced { Task { @MainActor in self.owner.missing = self.unplaced } }
-            let visible = owner.panels.filter { !$0.hidden && !unplaced.contains($0.id) }
+            guard let view, adequate, !owner.paused, !view.bounds.isEmpty else { return }
+            let visible = owner.panels.filter { !$0.hidden }
             for id in Array(anchored.keys) where !visible.contains(where:{ $0.id == id }) {
-                textures.removeValue(forKey:id)?.cancel()
-                anchored.removeValue(forKey:id)?.removeFromParent(); keys.removeValue(forKey:id)
+                anchored.removeValue(forKey:id)?.removeFromParent()
+                positions.removeValue(forKey:id)
             }
-            for (i,p) in visible.enumerated() {
-                if p.transform.isEmpty {
-                    var t = view.session.currentFrame?.camera.viewMatrix(for:.portrait).inverse ?? view.cameraTransform.matrix
-                    let point = CGPoint(x:view.bounds.midX,y:view.bounds.midY)
-                    let hit = view.raycast(from:point,allowing:.estimatedPlane,alignment:.any).first
-                    if let hit, (0.65...2.25).contains(simd_distance(hit.worldTransform.columns.3,t.columns.3)) { t.columns.3 = hit.worldTransform.columns.3 }
-                    else { t.columns.3 = t * SIMD4<Float>(0,0,-1.35,1) }
-                    if visible.filter({ $0.transform.isEmpty }).count > 1 {
-                        t.columns.3 += t.columns.0 * (Float(i%5)-2)*0.62 + t.columns.1 * (1-Float(i/5))*0.39
-                    }
-                    // Keep consecutive placements apart when the phone has not moved.
-                    if !visible.contains(where:{ $0.id != p.id && $0.transform.isEmpty }) {
-                        let origin = t.columns.3
-                        for n in 0..<15 {
-                            let col = [0,1,-1,2,-2][n%5]
-                            let row = [0,1,-1][n/5]
-                            t.columns.3 = origin + t.columns.0 * (Float(col)*0.62) + t.columns.1 * (Float(row)*0.39)
-                            let position = t.columns.3
-                            if !visible.contains(where:{ $0.transform.count == 16 && simd_distance(simd_float4x4(values:$0.transform).columns.3,position) < 0.35 }) { break }
-                        }
-                    }
-                    var copy = p; copy.transform = t.numbers
-                    Task { @MainActor in self.commit(copy,onlyEmpty:true) }
-                    continue
+            if needsPlacement || visible.contains(where:{ $0.transform.isEmpty }) {
+                place(visible,in:view)
+                if needsPlacement { return }
+            }
+            for p in visible where p.transform.count == 16 {
+                if anchored[p.id] == nil {
+                    let anchor = AnchorEntity(world:simd_float4x4(values:p.transform))
+                    let model = Entity()
+                    model.name = p.id.uuidString
+                    anchor.addChild(model)
+                    view.scene.addAnchor(anchor)
+                    anchored[p.id] = anchor
+                    positions[p.id] = p.transform
                 }
-                let timed = p.type == .renders || p.type == .focus
-                let refreshSlot = timed ? Int(Date().timeIntervalSince1970) / (thermal.rawValue >= 2 ? 30 : 5) : 0
-                let items = owner.store.db.panelData(p).prefix(4)
-                let content = items.map { r in
-                    let progress = r.kind == .project ? owner.store.db.progress(r.id) ?? -1 : -1
-                    return "\(r.id)-\(r.updated.timeIntervalSince1970)-\(progress)"
-                }.joined()
-                let preview = p.browser ? PagePreviews.cache.object(forKey:p.id as NSUUID).map { ObjectIdentifier($0).hashValue } ?? 0 : 0
-                let key = "\(preview)-\(p)-\(content)-\(owner.store.prefs.theme)-\(owner.selected == p.id)-\(thermal.rawValue)-\(refreshSlot)"
-                if keys[p.id] == key { continue }
-                let anchor = AnchorEntity(world:simd_float4x4(values:p.transform))
-                let model = ModelEntity(mesh:.generatePlane(width:0.56,height:0.34,cornerRadius:0.024))
-                model.name = p.id.uuidString
+                guard let model = anchored[p.id]?.children.first, p.id != gesture?.id, p.id != handPanel?.id else { continue }
+                if positions[p.id] != p.transform {
+                    let t = simd_float4x4(values:p.transform)
+                    model.setTransformMatrix(t,relativeTo:nil)
+                    positions[p.id] = p.transform
+                }
                 model.scale = SIMD3(repeating:p.scale)
                 model.orientation = simd_quatf(angle:p.angle,axis:[0,0,1])
-                model.collision = CollisionComponent(shapes:[.generateBox(size:[0.56,0.34,0.012])])
-                guard let cg = draw(p,small:thermal.rawValue >= 2 || owner.store.prefs.quality == 0) else { continue }
-                textures[p.id]?.cancel()
-                keys[p.id] = key
-                textures[p.id] = Task { @MainActor [weak self,weak view] in
-                    do {
-                        let texture = try await TextureResource(image:cg,options:.init(semantic:.color))
-                        guard !Task.isCancelled,let self,let view,self.keys[p.id] == key else { return }
-                        var material = UnlitMaterial()
-                        material.color = .init(tint:.white,texture:.init(texture))
-                        model.model?.materials = [material]
-                        self.anchored[p.id]?.removeFromParent()
-                        anchor.addChild(model); view.scene.addAnchor(anchor)
-                        self.anchored[p.id] = anchor
-                        self.textures[p.id] = nil
-                    } catch {
-                        if !Task.isCancelled {
-                            self?.keys[p.id] = nil
-                            self?.owner.status = "Panel preview unavailable. Use the panel list."
-                        }
-                    }
-                }
             }
         }
-        func draw(_ p: Panel,small: Bool) -> CGImage? {
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = small ? 0.75 : 1.5; format.opaque = true
-            let rows = owner.store.db.panelData(p)
-            let selected = owner.selected == p.id
-            let accent = UIColor(Theme.all[owner.store.prefs.theme].accent)
-            return UIGraphicsImageRenderer(size:CGSize(width:560,height:340),format:format).image { ctx in
-                UIColor(red:0.06,green:0.09,blue:0.16,alpha:1).setFill(); ctx.fill(CGRect(x:0,y:0,width:560,height:340))
-                if selected { accent.setStroke(); let border = UIBezierPath(roundedRect:CGRect(x:6,y:6,width:548,height:328),cornerRadius:22); border.lineWidth = 10; border.stroke() }
-                func line(_ text: String,_ y: CGFloat,_ size: CGFloat,_ color: UIColor = .white) {
-                    (text as NSString).draw(in:CGRect(x:32,y:y,width:496,height:size*1.35),withAttributes:[.font:UIFont.systemFont(ofSize:size,weight:.semibold),.foregroundColor:color])
-                }
-                line(p.browser ? (URL(string:p.url)?.host ?? "Browser") : p.type.rawValue,22,32)
-                if p.browser {
-                    if let image = PagePreviews.cache.object(forKey:p.id as NSUUID) {
-                        let scale = max(530 / image.size.width,250 / image.size.height)
-                        ctx.cgContext.saveGState()
-                        ctx.cgContext.clip(to:CGRect(x:15,y:75,width:530,height:250))
-                        image.draw(in:CGRect(x:15,y:75,width:image.size.width*scale,height:image.size.height*scale))
-                        ctx.cgContext.restoreGState()
-                    } else { line("Tap to browse · Double-tap for Focus",164,22,.lightGray) }
-                } else if rows.isEmpty { line("No matching work",104,25,.lightGray) }
-                for (i,r) in rows.prefix(4).enumerated() {
-                    let detail = r.kind.timer ? clockText(r.left(.now)) : owner.store.db.progress(r.id)?.formatted(.percent) ?? r.status.rawValue
-                    line(detail+"  ·  "+r.title,98+CGFloat(i)*54,24)
-                }
-            }.cgImage
+
+        func handle(_ sample:HandSample?) {
+            guard let view, adequate, !owner.paused, gesture == nil, owner.store.prefs.vectorGestures == true else {
+                endHand(); return
+            }
+            if let p = sample?.cursor {
+                let previous = pointer ?? p
+                let alpha:CGFloat = hypot(previous.x-p.x,previous.y-p.y) > 45 ? 0.82 : 0.46
+                pointer = CGPoint(x:previous.x+(p.x-previous.x)*alpha,y:previous.y+(p.y-previous.y)*alpha)
+            }
+            let id = pointer.flatMap { projection.hit(at:$0) }
+            let time = sample?.time ?? view.session.currentFrame?.timestamp ?? CACurrentMediaTime()
+            let event = vector.input(at:time,ratio:sample?.ratio,hit:id)
+            if sample == nil && vector.held == nil { pointer = nil }
+            guard let event else { return }
+            switch event {
+            case .select(let id):
+                owner.selected = id
+                guard let p = owner.panels.first(where:{ $0.id == id }), !p.locked,
+                      let aim = pointer, let ray = view.ray(through:aim), let model = anchored[id]?.children.first else { return }
+                let origin = model.position(relativeTo:nil)
+                handDistance = max(0.2,simd_distance(ray.origin,origin))
+                handOffset = origin - (ray.origin + ray.direction*handDistance)
+            case .drag(let id):
+                guard var p = handPanel ?? owner.panels.first(where:{ $0.id == id }), !p.locked, p.id == id,
+                      let aim = pointer, let ray = view.ray(through:aim), let model = anchored[id]?.children.first else { return }
+                let target = ray.origin + ray.direction*handDistance + handOffset
+                let world = simd_mix(model.position(relativeTo:nil),target,SIMD3<Float>(repeating:0.56))
+                model.setPosition(world,relativeTo:nil)
+                var t = simd_float4x4(values:p.transform)
+                t.columns.3 = SIMD4<Float>(world,1)
+                p.transform = t.numbers
+                handPanel = p
+            case .release: finishMove()
+            case .zoom(let id):
+                guard var p = owner.panels.first(where:{ $0.id == id }), !p.locked else { return }
+                p.toggleZoom(); commit(p)
+            }
+        }
+        func finishMove() {
+            if let p = handPanel {
+                handPanel = nil
+                commit(p)
+            }
+        }
+        func endHand() {
+            _ = vector.reset()
+            pointer = nil
+            finishMove()
         }
         func hit(_ g: UIGestureRecognizer) -> Panel? {
-            guard let view, let name = view.entity(at:g.location(in:view))?.name else { return nil }
-            return owner.panels.first { $0.id.uuidString == name }
+            guard let view, let id = projection.hit(at:g.location(in:view)) else { return nil }
+            return owner.panels.first { $0.id == id }
         }
         @objc func tap(_ g: UITapGestureRecognizer) {
             guard let p = hit(g) else {
@@ -520,6 +603,7 @@ struct RoomView: UIViewRepresentable {
         @objc func manipulate(_ g: UIGestureRecognizer) {
             guard let view, adequate else { return }
             if g.state == .began {
+                endHand()
                 let fallback = g is UIPanGestureRecognizer ? nil : owner.panels.first { $0.id == owner.selected && !$0.hidden }
                 guard let p = hit(g) ?? fallback, !p.locked else { return }
                 owner.selected = p.id; gesture = p
@@ -535,13 +619,14 @@ struct RoomView: UIViewRepresentable {
                 model.setPosition(world,relativeTo:nil)
             }
             if let pinch = g as? UIPinchGestureRecognizer {
+                p.normalScale = nil
                 p.scale = min(3,max(0.35,p.scale*Float(pinch.scale))); model.scale = SIMD3(repeating:p.scale)
             }
             if let rotate = g as? UIRotationGestureRecognizer {
                 p.angle -= Float(rotate.rotation); model.orientation = simd_quatf(angle:p.angle,axis:[0,0,1])
             }
             if [.ended,.cancelled,.failed].contains(g.state) {
-                gesture = nil; keys.removeValue(forKey:p.id)
+                gesture = nil; positions.removeValue(forKey:p.id)
                 if g.state == .ended { commit(p) } else { refresh() }
             }
         }
@@ -552,6 +637,7 @@ struct RoomView: UIViewRepresentable {
                 db.workspace.panels[i].transform = p.transform
                 db.workspace.panels[i].scale = p.scale
                 db.workspace.panels[i].angle = p.angle
+                db.workspace.panels[i].normalScale = p.normalScale
             }
         }
     }

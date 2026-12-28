@@ -185,7 +185,9 @@ enum Page: String, CaseIterable, Hashable {
             guard SecRandomCopyBytes(kSecRandomDefault,32,&salt) == errSecSuccess else { throw Issue("Cannot create salt.") }
             c = Credential(salt:Data(salt),verifier:try await Credential.derive(pin,salt:Data(salt)),face:face,length:pin.count)
         }
-        try Credential.write(c); credential = c; publish()
+        try Credential.write(c)
+        if pin == nil, try Credential.read() != nil { throw Issue("The password is still enabled. Please retry.") }
+        credential = c; publish()
     }
     func unlock() { lastTouch = .now; locked = false; reconcile() }
     func lock() {

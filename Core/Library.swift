@@ -48,7 +48,7 @@ struct Library: Codable, Equatable {
         }
         for p in panels {
             guard (p.transform.isEmpty || p.transform.count == 16), p.transform.allSatisfy({ $0.isFinite && abs($0) < 10000 }),
-                  (0.35...3.0).contains(p.scale), p.project == nil || lookup[p.project!]?.kind == .project,
+                  (0.35...3.0).contains(p.scale), (0.35...3.0).contains(p.normalScale ?? 1), p.angle.isFinite, p.project == nil || lookup[p.project!]?.kind == .project,
                   p.url.isEmpty || safeURL(p.url) != nil else { throw Issue("Invalid spatial panel.") }
         }
         for r in items {

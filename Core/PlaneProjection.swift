@@ -29,6 +29,15 @@ struct PlaneProjection {
         guard horizontal.x * vertical.y - vertical.x * horizontal.y > 1 else { return nil }
     }
 
+    func unproject(_ point:CGPoint) -> CGPoint? {
+        let ax = a-point.x*u, bx = c-point.x*v
+        let ay = b-point.y*u, by = d-point.y*v
+        let det = ax*by-bx*ay
+        guard abs(det) > 1e-9 else { return nil }
+        let x = point.x-tx, y = point.y-ty
+        return CGPoint(x:(by*x-bx*y)/det,y:(ax*y-ay*x)/det)
+    }
+
     func project(_ p:CGPoint) -> CGPoint {
         let w = p.x * u + p.y * v + 1
         return CGPoint(x:(a*p.x + c*p.y + tx)/w,y:(b*p.x + d*p.y + ty)/w)

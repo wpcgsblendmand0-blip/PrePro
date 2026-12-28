@@ -161,11 +161,13 @@ struct Panel: Codable, Identifiable, Equatable {
     var url = ""
     var transform: [Float] = []
     var scale: Float = 1, angle: Float = 0
+    var normalScale: Float?
     var locked = false, hidden = false, muted = true
 }
 struct Workspace: Codable, Equatable {
     var id = UUID()
     var panels = [Panel]()
+    var selection: UUID?
     mutating func add(_ panel: Panel, limit: Int = 15) throws {
         guard panels.count < min(limit,15), !panels.contains(where: { $0.id == panel.id }) else { throw Issue("Panel limit reached or duplicate panel.") }
         panels.append(panel)
@@ -192,6 +194,10 @@ struct Preferences: Codable, Equatable {
     var fontStyle: Int?
     var showLive: Bool?
     var cameraPreference: Int?
+    var vectorGestures: Bool?
+    var peopleLayering: Bool?
+    var rememberRoom: Bool?
+    var usesLayering: Bool { peopleLayering ?? (vectorGestures ?? false) }
     var theme = 0, years = 5, wpm = 145, workStart = 9, workEnd = 18, panelLimit = 15
     var fps = 24.0, seconds = 15.0, buffer = 0.0
     var cards = Card.initial

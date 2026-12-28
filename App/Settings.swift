@@ -235,6 +235,22 @@ struct IntelligenceSettings: View {
                 }
                 Text("Available languages depend on installed on-device recognition.")
             }.glassRow()
+            Section("Hand control") {
+                Toggle("Vector gestures",isOn:Binding(get:{ store.prefs.vectorGestures ?? false },set:{ value in
+                    store.change { $0.settings.vectorGestures = value }
+                })).accessibilityIdentifier("vector")
+                Text("Aim the dot with your index finger. Pinch thumb and finger to select. Hold and move to drag. Pinch twice to zoom in or out. Locked panels stay put. Touch controls remain available.")
+                Toggle("People and hand layering",isOn:Binding(get:{ store.prefs.usesLayering },set:{ value in
+                    store.change { $0.settings.peopleLayering = value }
+                }))
+                Text("Uses on-device hand detection and ARKit people depth when supported. A close hand may be estimated. Performance depends on lighting and camera visibility.")
+            }.glassRow(.teal)
+            Section("Room memory") {
+                Toggle("Remember room on this iPhone",isOn:Binding(get:{ store.prefs.rememberRoom ?? true },set:{ value in
+                    if store.change({ $0.settings.rememberRoom = value }) && !value { RoomMap.remove() }
+                }))
+                Text("Automatically detects surfaces. A local map helps restore positions in the same room. Turning this off deletes the map. In a different space PrePro arranges the panels in front of you.")
+            }.glassRow(.blue)
             Section("Spatial workspace") {
                 Picker("Camera priority",selection:Binding(get:{ store.prefs.cameraPreference ?? 0 },set:{ x in store.change { $0.settings.cameraPreference = x } })) {
                     Text("Highest resolution · prefer 4K").tag(0)
@@ -242,10 +258,10 @@ struct IntelligenceSettings: View {
                     Text("Automatic").tag(2)
                 }
                 Text("PrePro selects 4K at 60 fps when ARKit offers it. Otherwise it follows your priority and shows the selected format in AR.")
-                Picker("Texture quality",selection:store.binding(\.quality)) { Text("Economy").tag(0); Text("Standard").tag(1) }
+                Picker("Window refresh",selection:store.binding(\.quality)) { Text("Economy").tag(0); Text("Smooth").tag(1) }
                 Toggle("Mute page media initially",isOn:store.binding(\.mute))
                 Stepper("Panel limit · \(store.prefs.panelLimit)",value:store.binding(\.panelLimit),in:max(1,store.db.workspace.panels.count)...15)
-                Text("The selected browser stays live on its plane and in Focus. Other panels pause. Some sites control their own media.")
+                Text("Up to three browser windows stay loaded. Other pages reopen when selected. Some sites control their own media.")
             }.glassRow()
         }.litPage().navigationTitle("Assistant and AR")
     }

@@ -8,6 +8,10 @@ final class ProjectionTests: XCTestCase {
             origin:.init(point:CGPoint(x:100,y:50),depth:1),
             right:.init(point:CGPoint(x:300,y:25),depth:2),
             bottom:.init(point:CGPoint(x:100,y:300),depth:1)))
+        let center = CGPoint(x:154,y:96)
+        let local = try XCTUnwrap(transform.unproject(transform.project(center)))
+        XCTAssertEqual(local.x,center.x,accuracy:0.001)
+        XCTAssertEqual(local.y,center.y,accuracy:0.001)
         XCTAssertEqual(transform.project(.zero),CGPoint(x:100,y:50))
         XCTAssertEqual(transform.project(CGPoint(x:500,y:250)),CGPoint(x:300,y:150))
         XCTAssertEqual(transform.project(CGPoint(x:250,y:125)).x,350/1.5,accuracy:0.001)

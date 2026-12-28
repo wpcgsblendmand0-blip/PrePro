@@ -88,8 +88,11 @@ struct LockView: View {
 }
 struct SecuritySettings: View {
     @Environment(Store.self) var store
-    @State private var setup = false
-    @State private var remove = false
+    enum Action: String, Identifiable {
+        case change, remove
+        var id: String { rawValue }
+    }
+    @State private var action: Action?
     var body: some View {
         PanelPage(title:"App lock") {
             if store.protected {
@@ -99,12 +102,12 @@ struct SecuritySettings: View {
                     .padding(18).crystal()
                 Text("PrePro locks when you leave the app.").foregroundStyle(.secondary)
                 Button("Lock now",systemImage:"lock.fill") { store.lock() }.buttonStyle(.glassProminent)
-                Button("Change password and Face ID") { remove = false; setup = true }.buttonStyle(.glass)
-                Button("Disable password",role:.destructive) { remove = true; setup = true }.buttonStyle(.glass)
+                Button("Change password and Face ID") { action = .change }.buttonStyle(.glass)
+                Button("Disable password",role:.destructive) { action = .remove }.buttonStyle(.glass)
             } else {
-                Button("Set up password",systemImage:"lock.shield") { setup = true }.buttonStyle(.glassProminent).controlSize(.large)
+                Button("Set up password",systemImage:"lock.shield") { action = .change }.buttonStyle(.glassProminent).controlSize(.large)
             }
-        }.sheet(isPresented:$setup) { PINSetup(removing:remove) }
+        }.sheet(item:$action) { choice in PINSetup(removing:choice == .remove) }
     }
 }
 struct PINSetup: View {
@@ -133,9 +136,9 @@ struct PINSetup: View {
                         Button("Continue") { configure() }.buttonStyle(.glassProminent).controlSize(.large)
                     } else if step == .confirmRemoval {
                         Text("Remove password protection?").font(.title2.bold())
-                        Button("Disable lock",role:.destructive) { update() }.buttonStyle(.glass)
+                        Button("Disable lock",role:.destructive) { update() }.buttonStyle(.glassProminent).controlSize(.large).accessibilityIdentifier("confirmDisable")
                     } else {
-                        Text(step == .check ? "Enter current password" : step == .enter ? "Enter \(length) digits" : "Enter again").font(.title2.bold())
+                        Text(step == .check ? (removing ? "Enter password to disable lock" : "Enter current password") : step == .enter ? "Enter \(length) digits" : "Enter again").font(.title2.bold())
                         PINPad(value:$value,length:step == .check ? store.credential?.length : length) { submit() }
                     }
                     if !errorText.isEmpty { Text(errorText).foregroundStyle(.red).multilineTextAlignment(.center) }
