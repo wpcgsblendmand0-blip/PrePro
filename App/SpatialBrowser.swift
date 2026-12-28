@@ -96,6 +96,7 @@ struct PlaneSearch: View {
     var mapping: PlaneProjection?
     var originDepth:CGFloat = 0
     var distance:CGFloat = 0
+    var onScreen = false
 
     init() {
         super.init(frame:CGRect(x:0,y:0,width:560,height:340))
@@ -136,7 +137,7 @@ struct PlaneSearch: View {
         layer.borderColor = (active ? accent : UIColor.white.withAlphaComponent(0.6)).cgColor
         layer.borderWidth = active ? 2.2 : 0.9
         let page = state.pages[p.id]
-        let visible = page != nil && !(active && state.paused)
+        let visible = page != nil && !(active && state.showingFocus)
         if visible, let page {
             if page.view.superview !== web { web.detach(); web.mount(page.view) }
         } else { web.detach() }
@@ -173,15 +174,18 @@ struct PlaneSearch: View {
         }
         guard let tl = corner(-0.28,0.17), let tr = corner(0.28,0.17), let bl = corner(-0.28,-0.17),
               let m = PlaneProjection(size:bounds.size,origin:tl,right:tr,bottom:bl) else {
-            mapping = nil; isHidden = true; return
+            mapping = nil; onScreen = false; isHidden = true; return
         }
+        let br = m.project(CGPoint(x:bounds.width,y:bounds.height))
+        onScreen = max(tl.point.x,tr.point.x,bl.point.x,br.x) > 0 && min(tl.point.x,tr.point.x,bl.point.x,br.x) < view.bounds.width
+            && max(tl.point.y,tr.point.y,bl.point.y,br.y) > 0 && min(tl.point.y,tr.point.y,bl.point.y,br.y) < view.bounds.height
         mapping = m; originDepth = tl.depth; distance = (tr.depth+bl.depth)*0.5
         var t = CATransform3DIdentity
         t.m11 = m.a; t.m12 = m.b; t.m14 = m.u
         t.m21 = m.c; t.m22 = m.d; t.m24 = m.v
         t.m41 = m.tx; t.m42 = m.ty
         layer.transform = t
-        isHidden = false
+        isHidden = !onScreen
     }
 
     func apply(_ people:PeopleMatte?) {
@@ -252,16 +256,16 @@ struct PlaneSearch: View {
         windows.values.contains { $0.isUserInteractionEnabled && target.isDescendant(of:$0.web) }
     }
     @objc private func project() {
-        guard let room,let view = room.view, !room.owner.paused, let frame = view.session.currentFrame,
+        guard let room,let view = room.view, let frame = view.session.currentFrame,
               !view.bounds.isEmpty, frame.timestamp != lastFrame else { return }
         lastFrame = frame.timestamp
         if !room.adequate {
-            if lastFrame-lastGood > 0.4 { windows.values.forEach { $0.isHidden = true }; pointer.isHidden = true }
+            if lastFrame-lastGood > 0.5 { windows.values.forEach { $0.isHidden = true }; pointer.isHidden = true }
             return
         }
         lastGood = lastFrame
         let prefs = room.owner.store.prefs
-        if prefs.vectorGestures == true || prefs.usesLayering {
+        if !room.owner.paused && (prefs.vectorGestures == true || prefs.usesLayering) {
             tracker.update(frame:frame,size:view.bounds.size) { [weak room] sample in
                 if let room, room.owner.store.prefs.vectorGestures == true { room.handle(sample) }
             }
@@ -275,8 +279,9 @@ struct PlaneSearch: View {
             window.position(model:entity,view:view,camera:camera,eye:pose.translation)
         }
         let sorted = windows.keys.sorted {
-            let da = windows[$0]?.distance ?? 0, db = windows[$1]?.distance ?? 0
-            if abs(da-db) < 0.0001 { return $0.uuidString < $1.uuidString }
+            let da = ((windows[$0]?.distance ?? 0)*100).rounded()
+            let db = ((windows[$1]?.distance ?? 0)*100).rounded()
+            if da == db { return $0.uuidString < $1.uuidString }
             return da > db
         }
         if sorted != order {
@@ -290,7 +295,7 @@ struct PlaneSearch: View {
                 window.apply(people)
             }
         }
-        if let point = room.pointer, prefs.vectorGestures == true {
+        if let point = room.pointer, prefs.vectorGestures == true && !room.owner.paused {
             pointer.isHidden = false
             pointer.center = point
             pointer.backgroundColor = room.vector.held == nil ? .systemCyan : .systemGreen

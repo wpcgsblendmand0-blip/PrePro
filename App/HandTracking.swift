@@ -74,6 +74,11 @@ struct PeopleMatte {
     let screenToImage:CGAffineTransform
     let size:CGSize
     let hand:HandSample?
+    init(labels:CVPixelBuffer,depths:CVPixelBuffer,size:CGSize) {
+        self.labels = labels; self.depths = depths
+        self.size = size; self.hand = nil
+        screenToImage = .identity
+    }
     init(frame:ARFrame,size:CGSize,hand:HandSample?) {
         labels = frame.segmentationBuffer
         depths = frame.estimatedDepthData

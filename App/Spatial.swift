@@ -56,7 +56,7 @@ struct SpatialView: View {
     var body: some View {
         ZStack {
             if store.page == .ar && phase == .active && available && !store.locked {
-                RoomView(store:store,selected:$selected,status:$status,focus:$focus,format:$format,panels:panels,signal:store.signal,paused:focus != nil || inFocus || adding || listing || close || reset,pages:browser.pages,browse:browse,request:$request)
+                RoomView(store:store,selected:$selected,status:$status,focus:$focus,format:$format,panels:panels,signal:store.signal,paused:focus != nil || inFocus || adding || listing || close || reset,showingFocus:focus != nil || inFocus,pages:browser.pages,browse:browse,request:$request)
                     .id(session).ignoresSafeArea()
             } else if !available {
                 CanvasLight()
@@ -116,16 +116,20 @@ struct SpatialView: View {
         }
         .sheet(isPresented:$adding) { PanelBuilder { add($0) } }
         .onChange(of:chosen?.id,initial:true) { _,_ in
+            guard store.page == .ar else { return }
             browse = false
             browser.select(chosen,in:store)
             if let selected, chosen != nil { store.change { $0.workspace.selection = selected } }
         }
-        .onChange(of:chosen?.hidden) { _,_ in browser.select(chosen,in:store) }
+        .onChange(of:panels.filter { !$0.hidden }.map(\.id)) { _,_ in
+            if store.page == .ar { browser.select(chosen,in:store) }
+        }
         .onChange(of:phase) { _,p in
             if p != .active { browser.suspend() }
         }
         .onChange(of:store.page) { _,page in
             if page != .ar { browser.suspend() }
+            else { browser.select(chosen,in:store) }
         }
         .sheet(item:$focus,onDismiss:{
             inFocus = false
@@ -183,6 +187,13 @@ struct PanelBuilder: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Quick pick") {
+                    HStack {
+                        Button("Web") { kind = .web }.buttonStyle(.glass)
+                        Button("Projects") { kind = .projects }.buttonStyle(.glass).accessibilityIdentifier("projectsPanel")
+                        Button("Renders") { kind = .renders }.buttonStyle(.glass)
+                    }
+                }.glassRow()
                 Picker("Content",selection:$kind) { ForEach(PanelType.allCases,id:\.self) { Text($0.rawValue) } }.glassRow(.blue)
                 if kind == .web || kind == .search {
                     TextField("Google or HTTPS address",text:$address).keyboardType(.webSearch).textInputAutocapitalization(.never).autocorrectionDisabled().glassRow()
@@ -245,7 +256,7 @@ struct PanelFocus: View {
                     List {
                         if let kind = newKind {
                             Button("New "+kind.rawValue,systemImage:"plus") { draft = store.draft(kind,project:panel.project) }
-                                .glassRow(.blue)
+                                .accessibilityIdentifier("panelCreate").glassRow(.blue)
                         }
                         if rows.isEmpty { ContentUnavailableView("No matching work",systemImage:"rectangle").glassRow() }
                         ForEach(rows) { r in
@@ -278,6 +289,7 @@ struct RoomView: UIViewRepresentable {
     let panels: [Panel]
     let signal: Int
     let paused: Bool
+    let showingFocus: Bool
     let pages: [UUID:WebSession]
     let browse: Bool
     @Binding var request: Int
@@ -328,6 +340,7 @@ struct RoomView: UIViewRepresentable {
             self.view = view
             let config = ARWorldTrackingConfiguration()
             config.planeDetection = [.horizontal,.vertical]
+            config.isAutoFocusEnabled = true
             if owner.store.prefs.usesLayering {
                 if ARWorldTrackingConfiguration.supportsFrameSemantics(.personSegmentationWithDepth) {
                     config.frameSemantics.insert(.personSegmentationWithDepth)
@@ -417,6 +430,8 @@ struct RoomView: UIViewRepresentable {
             let automatic = ARWorldTrackingConfiguration()
             automatic.planeDetection = config.planeDetection
             automatic.frameSemantics = config.frameSemantics
+            let f = automatic.videoFormat
+            owner.format = "\(Int(f.imageResolution.width)) × \(Int(f.imageResolution.height)) · \(f.framesPerSecond) fps camera"
             view.session.run(automatic,options:[.resetTracking,.removeExistingAnchors])
             for node in anchored.values { node.removeFromParent() }
             anchored.removeAll(); positions.removeAll()
@@ -477,8 +492,19 @@ struct RoomView: UIViewRepresentable {
             let chosen = owner.selected ?? owner.store.db.workspace.selection
             let targets = rows.filter { reset || $0.transform.isEmpty }.sorted { $0.id == chosen && $1.id != chosen }
             var changes = [UUID:[Float]]()
+            let reference = targets.first.flatMap { $0.transform.count == 16 ? simd_float4x4(values:$0.transform) : nil }
             for p in targets {
                 var t = base
+                // In an unfamiliar room keep the arrangement relative to
+                // the selected window, while retaining scale and rotation.
+                if reset, let reference, p.transform.count == 16 {
+                    let relocated = base * reference.inverse * simd_float4x4(values:p.transform)
+                    if relocated.numbers.allSatisfy({ $0.isFinite && abs($0) < 10000 }) {
+                        changes[p.id] = relocated.numbers
+                        centers.append(relocated.columns.3)
+                        continue
+                    }
+                }
                 for n in 0..<15 {
                     let slot = RoomRecovery.slot(n)
                     t.columns.3 = base.columns.3 + base.columns.0 * (Float(slot.column)*0.60) + base.columns.1 * (Float(slot.row)*0.38)

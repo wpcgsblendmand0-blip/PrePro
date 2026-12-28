@@ -19,7 +19,7 @@ for result in manifest:
 
 order = ['Home', 'Studio', 'Project-list', 'Project-overview', 'Render', 'Dashboard', 'Creative-tools',
          'Planner', 'Agenda', 'Settings', 'Appearance', 'App icon', 'Dashboard-options', 'Reminders',
-         'Widgets', 'Password', 'AR-fallback', 'Browser']
+         'Widgets', 'Password', 'AR-fallback', 'Project-panel', 'Browser']
 items = []
 for key in order:
     if key not in images:

@@ -133,6 +133,19 @@ struct Library: Codable, Equatable {
             items.append(occurrence)
         }
     }
+    mutating func reportFrames(_ count:Int, for id:UUID, now:Date = .now) throws {
+        guard var job = get(id), job.kind == .render, job.deleted == nil, !job.status.closed else {
+            throw Issue("Choose an open render.")
+        }
+        let total = try job.render.estimate().total
+        guard (0...total).contains(count) else { throw Issue("Enter a count from 0 through \(total).") }
+        guard count != job.render.completed else { return }
+        job.render.completed = count
+        if count == total { job.status = .confirm }
+        else if job.status == .confirm { job.status = .running }
+        try save(job,now:now,action:"Reported \(count) of \(total) frames")
+    }
+
     mutating func snapshot(_ r: Record, now: Date = .now) {
         var v = Record(.version,r.title,project:r.project)
         v.created = now; v.parent = r.id; v.body = r.body; v.notes = r.notes

@@ -104,6 +104,7 @@ struct Detail: View {
     @State private var destructive = ""
     @State private var duplicate = false
     @State private var selectedJob: UUID?
+    @State private var report: Record?
     var body: some View {
         Group {
             if let r = store.db.get(id) {
@@ -172,6 +173,7 @@ struct Detail: View {
             } else { ContentUnavailableView("Item unavailable",systemImage:"folder.badge.questionmark") }
         }.navigationDestination(item:$selectedJob) { jobID in Detail(id:jobID) }
         .sheet(item:$editor) { Editor(r:$0) }
+        .sheet(item:$report) { FrameReport(job:$0) }
     }
     @ViewBuilder func project(_ r: Record) -> some View {
         let jobs = store.db.active.filter { $0.project == id && $0.kind == .render }
@@ -236,6 +238,7 @@ struct Detail: View {
                 if r.status == .running { Button("Pause") { changeStatus(r,.paused) } }
                 else if r.status != .confirm { Button(r.status == .pending ? "Start" : "Resume") { changeStatus(r,.running) } }
                 if r.kind == .render {
+                    Button("Report rendered frames",systemImage:"chart.bar.fill") { report = r }
                     Button("Still rendering · update estimate") {
                         var copy = r; copy.status = .running
                         if copy.left(.now) <= 0 { copy.render.extra += max(1800,copy.watch.elapsed(.now)-copy.watch.baseline-copy.target+1800) }
@@ -421,5 +424,51 @@ struct Records: View {
                 }
             }
         }) { selected = []; selecting = false }
+    }
+}
+
+private struct FrameReport: View {
+    @Environment(Store.self) var store
+    @Environment(\.dismiss) var dismiss
+    var job: Record
+    @State private var count = ""
+    @State private var message = ""
+    @FocusState private var editing: Bool
+    var body: some View {
+        let total = (try? job.render.estimate().total) ?? 0
+        NavigationStack {
+            PanelPage(title:"Render progress") {
+                VStack(alignment:.leading,spacing:12) {
+                    Text(job.title).font(.title2.bold())
+                    Text("Last reported · \(job.render.completed) of \(total)")
+                    TextField("Total frames rendered",text:$count).focused($editing)
+                        .font(.title2.monospacedDigit()).keyboardType(.numberPad)
+                        .padding().crystal(radius:16)
+                    if let n = Int(count), (0...total).contains(n) {
+                        ProgressView(value:Double(n)/Double(max(1,total))).tint(.purple)
+                        Text("\(total-n) frames left").font(.headline)
+                        if let remaining = remaining(n) { Text(clockText(remaining)+" estimated remaining").monospacedDigit() }
+                    }
+                    Text("Use the count from your renderer. Reporting all frames still requires confirmation.").font(.subheadline)
+                    if !message.isEmpty { Text(message).foregroundStyle(.red) }
+                }.padding(20).crystal(.purple)
+            }.navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement:.confirmationAction) {
+                    Button("Save") {
+                        guard let n = Int(count) else { message = "Enter a whole number."; return }
+                        if store.change({ try $0.reportFrames(n,for:job.id) }) { dismiss() }
+                        else { message = store.error ?? "Check your progress."; store.error = nil }
+                    }.disabled(count.isEmpty)
+                }
+            }
+            .onAppear { editing = true }
+        }
+    }
+    func remaining(_ n:Int) -> Double? {
+        var plan = job.render
+        plan.completed = n
+        return try? plan.estimate().duration
     }
 }

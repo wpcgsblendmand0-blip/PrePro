@@ -214,6 +214,33 @@ final class WorkflowTests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(setup.waitForExistence(timeout:5))
     }
+    @MainActor func testWorkspaceProjectPanel() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let ar = app.tabBars.buttons["AR"]
+        XCTAssertTrue(ar.waitForExistence(timeout:15)); ar.tap()
+        XCTAssertTrue(app.buttons["addPanel"].waitForExistence(timeout:6))
+        app.buttons["addPanel"].tap()
+        let choose = app.buttons["projectsPanel"]
+        XCTAssertTrue(choose.waitForExistence(timeout:6)); choose.tap()
+        app.buttons["Place"].tap()
+        XCTAssertTrue(choose.waitForNonExistence(timeout:6))
+        let focus = app.buttons["Focus"].firstMatch
+        XCTAssertTrue(focus.waitForExistence(timeout:6)); focus.tap()
+        let create = app.buttons["panelCreate"]
+        XCTAssertTrue(create.waitForExistence(timeout:6)); create.tap()
+        let title = app.textFields["title"]
+        XCTAssertTrue(title.waitForExistence(timeout:6))
+        title.tap(); title.typeText("Studio lighting")
+        app.buttons["save"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout:6))
+        let project = app.buttons["focusItem"].firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout:6))
+        keep("Project-panel")
+        project.tap()
+        XCTAssertTrue(app.buttons["render"].waitForExistence(timeout:8))
+    }
     #if targetEnvironment(simulator)
     @MainActor func testZPasswordRemovalPersists() throws {
         continueAfterFailure = false

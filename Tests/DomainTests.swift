@@ -42,6 +42,19 @@ final class DomainTests: XCTestCase {
         XCTAssertThrowsError(try db.validate())
         db.purge(p.id); XCTAssertTrue(db.items.isEmpty)
     }
+    func testReportingFramesUsesActualCount() throws {
+        var db = Library(), job = Record(.render,"Sequence")
+        let start = Date()
+        job.status = .running; job.render.last = 12; job.render.seconds = 5
+        try db.save(job,now:start)
+        try db.reportFrames(7,for:job.id,now:start+10)
+        XCTAssertEqual(db.get(job.id)?.left(start+11),24)
+        XCTAssertThrowsError(try db.reportFrames(13,for:job.id))
+        try db.reportFrames(12,for:job.id,now:start+17)
+        XCTAssertEqual(db.get(job.id)?.status,.confirm)
+        XCTAssertNil(db.get(job.id)?.watch.since)
+        try db.validate()
+    }
     func testPanels() throws {
         var db = Library()
         for kind in PanelType.allCases { try db.workspace.add(Panel(type:kind)) }

@@ -7,7 +7,7 @@ Use a Mac with a compatible Xcode 26 installation and iOS 26 simulator runtime. 
 ```sh
 git clone https://github.com/wpcgsblendmand0-blip/PrePro.git
 cd PrePro
-git switch prepro/glass-studio-v2
+git switch prepro/vector-room
 brew install xcodegen
 swift test
 xcodegen generate
