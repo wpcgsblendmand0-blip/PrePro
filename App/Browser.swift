@@ -175,14 +175,22 @@ struct Browser: View {
     @State private var started = false
     @State private var muted = true
     @State private var bookmark: Record?
+    private var prompt: String {
+        if typing || session.address.isEmpty || session.address == WebSession.startPage {
+            return "Search Google or type a URL"
+        }
+        return session.address
+    }
     var body: some View {
         VStack(spacing:6) {
             HStack {
                 Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search Google or type a URL",text:$query).focused($typing).keyboardType(.webSearch)
+                // Navigation callbacks can update the prompt, never the user's draft.
+                TextField("Address",text:$query,prompt:Text(prompt).foregroundColor(typing ? .secondary : .primary))
+                    .focused($typing).keyboardType(.webSearch)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.go).onSubmit(submit)
-                    .accessibilityIdentifier("browserAddress")
-                if typing && !query.isEmpty {
+                    .accessibilityLabel("Search Google or type a URL").accessibilityIdentifier("browserAddress")
+                if !query.isEmpty {
                     Button("Clear",systemImage:"xmark.circle.fill") { query = "" }.labelStyle(.iconOnly)
                 }
                 Button("Go") { submit() }.buttonStyle(.glassProminent)
@@ -199,7 +207,10 @@ struct Browser: View {
                 Button("Bookmark",systemImage:"bookmark") {
                     var r = store.draft(.link); r.title = session.view.title ?? session.address; r.url = session.view.url?.absoluteString ?? ""; bookmark = r
                 }.disabled(session.view.url == nil)
-                Menu("Media",systemImage:"speaker.wave.2") {
+                Menu("Browser options",systemImage:"ellipsis.circle") {
+                    Button("Edit current address") {
+                        if let url = session.view.url { query = url.absoluteString; typing = true }
+                    }.disabled(session.view.url == nil)
                     Button("Pause all") { session.view.pauseAllMediaPlayback() }
                     if panel != nil {
                         Button("Use visible page as panel preview") {
@@ -208,16 +219,14 @@ struct Browser: View {
                     }
                     Button(muted ? "Unmute page" : "Mute page") { muted.toggle(); muteMedia() }
                     Text("Use the player and iPhone volume controls. Some players require Safari.")
-                }
+                }.accessibilityIdentifier("browserOptions")
             }.labelStyle(.iconOnly).buttonStyle(BrowserControlStyle()).padding(.horizontal,8).padding(.vertical,4).crystal(radius:32).padding(.horizontal,10).padding(.bottom,5)
         }.navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard !started else { return }; started = true
             session.start(address,panel:panel,store:store)
             muted = session.muted
-            query = panel != nil || session.address == WebSession.startPage ? "" : session.address
         }
-        .onChange(of:session.address) { _,address in if !typing { query = address == WebSession.startPage ? "" : address } }
         .task {
             if panel != nil {
                 await Task.yield()
@@ -234,8 +243,14 @@ struct Browser: View {
         .sheet(item:$bookmark) { Editor(r:$0) }
     }
     func submit() {
+        let input = query.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard let url = WebSession.url(input.isEmpty ? WebSession.startPage : input) else {
+            session.message = "Enter a search or a secure HTTPS address."
+            return
+        }
         typing = false
-        session.address = query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? WebSession.startPage : query
+        query = ""
+        session.address = url.absoluteString
         session.go()
     }
     func muteMedia() {

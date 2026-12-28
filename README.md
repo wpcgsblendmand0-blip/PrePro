@@ -4,7 +4,7 @@
 
 A private offline-first iPhone workspace for project planning, scripts, tasks, schedules and render estimates. Built in SwiftUI for iOS 26.0 or later in portrait, with a WidgetKit extension and an ARKit workspace. The application does not require an account. Web pages need internet access.
 
-**Private development build · version 1.0.0 (4).** Review the [acceptance matrix](Docs/Matrix.md) before relying on the app. A signed distribution and physical device acceptance are outstanding.
+**Private development build · version 1.0.0 (5).** Review the [acceptance matrix](Docs/Matrix.md) before relying on the app. A signed distribution and physical device acceptance are outstanding.
 
 ## Open the project
 

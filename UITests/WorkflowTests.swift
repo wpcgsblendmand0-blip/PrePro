@@ -36,10 +36,18 @@ final class WorkflowTests: XCTestCase {
         let field = app.textFields["browserAddress"]
         XCTAssertTrue(field.waitForExistence(timeout:8))
         field.tap()
-        field.typeText("https://example.org/film")
-        XCTAssertTrue((field.value as? String)?.contains("example.org/film") == true)
+        let destination = "https://example.com/"
+        field.typeText(destination)
+        XCTAssertEqual(field.value as? String,destination)
         app.buttons["Go"].firstMatch.tap()
+        let loading = app.activityIndicators["Loading page"].firstMatch
+        XCTAssertTrue(loading.waitForNonExistence(timeout:15))
         keep("Browser")
+        app.buttons["browserOptions"].firstMatch.tap()
+        let edit = app.buttons["Edit current address"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout:5))
+        edit.tap()
+        XCTAssertEqual(field.value as? String,destination)
         app.navigationBars.firstMatch.swipeDown()
         XCTAssertTrue(field.waitForNonExistence(timeout:6))
         XCTAssertTrue(focus.isHittable)

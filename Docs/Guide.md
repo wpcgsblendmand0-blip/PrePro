@@ -14,7 +14,7 @@ Home keeps empty work cards hidden, including when a project filter has no match
 
 Open AR and allow camera access to enable tracking. Move slowly over a textured surface. Tap +, choose a panel and tap Place. Leave the web address blank to open Google. You can also enter a domain or a search. The selected web panel uses a live browser.
 
-- Tap the panel to select it. Tap the selected page or its search field to type. Press Go to navigate.
+- Tap the panel to select it. Tap the selected page or its search field to type. Press Go to navigate. The loaded address is shown when the field is inactive. Typing starts a fresh search. In Focus, open the ellipsis menu and choose Edit current address to change an existing URL.
 - Choose Browse to use links, forms and the site's player. Choose Move to drag, pinch or rotate the window with two fingers. The window's top edge stays available for dragging. Lock protects placement.
 - Double-tap in Move mode or tap Focus to edit the address, use browser history or open Safari. Swipe the sheet down or choose Done to return the same page to its tracked window. The room keeps tracking while Focus is open.
 - Only one browser stays live. Selecting a different panel pauses and releases the previous browser. Its last loaded address stays with its panel, and a temporary preview can appear in the room. Form input, sign-ins and scroll positions can be lost when switching panels. Use Focus → Safari if the site or player requires it.

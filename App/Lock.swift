@@ -143,7 +143,8 @@ struct PINSetup: View {
                 }.padding(20).disabled(busy)
             }.background(CanvasLight())
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) } }
-        }.onAppear { step = store.protected ? .check : .options; face = store.credential?.face == true }
+        }.navigationBarBackButtonHidden(true).toolbar(.hidden,for:.tabBar)
+        .onAppear { step = store.protected ? .check : .options; face = store.credential?.face == true }
     }
     func configure() {
         if face {
