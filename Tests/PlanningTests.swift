@@ -2,6 +2,42 @@ import XCTest
 @testable import PrePro
 
 final class PlanningTests: XCTestCase {
+    func testSaveProjectAcrossStatusesWithoutWebAddress() throws {
+        var library = Library()
+        var work = Record(.project,"  Pilot  ")
+        for (i,status) in Kind.project.states.enumerated() {
+            work.status = status
+            work.priority = i % 4
+            work.color = 14 - i
+            work.body = "Location and timing"
+            library.settings.theme = i
+            library.settings.textScale = i % 4
+            try library.save(work)
+            library = try Library.decode(JSONEncoder().encode(library))
+            XCTAssertEqual(library.items.count,1)
+            XCTAssertEqual(library.get(work.id)?.title,"Pilot")
+            XCTAssertEqual(library.get(work.id)?.status,status)
+            XCTAssertEqual(library.settings.theme,i)
+        }
+    }
+    func testOnlyResearchLinksAskForHTTPS() throws {
+        var library = Library()
+        var project = Record(.project," ")
+        try library.save(project)
+        XCTAssertThrowsError(try library.validate()) { XCTAssertTrue($0.localizedDescription.contains("title")) }
+        project.title = "Location"; project.start = Date(); project.due = project.start! - 100
+        try library.save(project)
+        XCTAssertThrowsError(try library.validate()) { XCTAssertTrue($0.localizedDescription.contains("due date")) }
+        project.due = nil
+        try library.save(project)
+        var link = Record(.link,"Reference")
+        link.url = "http://example.org"
+        try library.save(link)
+        XCTAssertThrowsError(try library.validate()) { XCTAssertTrue($0.localizedDescription.contains("HTTPS")) }
+        link.url = "https://example.org"
+        try library.save(link)
+        XCTAssertNoThrow(try library.validate())
+    }
     func testCalendar() throws {
         var rule = RecurrenceRule(unit:.daily,zone:"America/Los_Angeles")
         let spring = rule.calendar.date(from:.init(year:2026,month:3,day:7,hour:10))!
@@ -69,5 +105,21 @@ final class PlanningTests: XCTestCase {
         XCTAssertEqual(try Library.decode(data),db)
         db.settings.textScale = 2; db.settings.showLive = true; db.settings.cameraPreference = 1
         XCTAssertEqual(try Library.decode(JSONEncoder().encode(db)),db)
+    }
+    func testEmptyDashboardAndFilteredWork() throws {
+        var db = Library()
+        for card in Card.allCases where card != .quick { XCTAssertTrue(db.rows(for:card,project:nil).isEmpty) }
+        let film = Record(.project,"Test")
+        try db.save(film)
+        XCTAssertTrue(db.rows(for:.renders,project:nil).isEmpty)
+        XCTAssertTrue(db.rows(for:.health,project:nil).isEmpty)
+        XCTAssertEqual(db.rows(for:.projects,project:nil).count,1)
+        var task = Record(.task,"Camera",project:film.id)
+        task.due = .now
+        try db.save(task)
+        XCTAssertEqual(db.rows(for:.today,project:film.id).count,1)
+        XCTAssertTrue(db.rows(for:.today,project:UUID()).isEmpty)
+        db.trash(film.id)
+        for card in Card.allCases where card != .quick { XCTAssertTrue(db.rows(for:card,project:nil).isEmpty) }
     }
 }

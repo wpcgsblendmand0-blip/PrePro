@@ -20,9 +20,10 @@ struct NumberField<T: LosslessStringConvertible & Equatable>: View {
 struct OptionalDate: View {
     let label: String
     @Binding var value: Date?
-    init(_ label: String,_ value: Binding<Date?>) { self.label = label; _value = value }
+    let suggested: Date?
+    init(_ label: String,_ value: Binding<Date?>,suggested: Date? = nil) { self.label = label; _value = value; self.suggested = suggested }
     var body: some View {
-        Toggle(label,isOn:Binding(get:{value != nil},set:{value = $0 ? .now : nil}))
+        Toggle(label,isOn:Binding(get:{value != nil},set:{value = $0 ? (suggested ?? .now) : nil}))
         if value != nil {
             DatePicker(label,selection:Binding(get:{ value ?? .now },set:{ value = $0 }))
                 .labelsHidden().accessibilityLabel(label)
@@ -79,7 +80,7 @@ struct Editor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Title",text:$r.title).font(.title3.bold()).accessibilityIdentifier("title")
+                    TextField("Title (required)",text:$r.title).font(.title3.bold()).accessibilityIdentifier("title")
                     if r.kind != .project {
                         Picker("Project",selection:$r.project) {
                             Text("Standalone").tag(nil as UUID?)
@@ -209,9 +210,9 @@ struct Editor: View {
         Section("Schedule") {
             OptionalDate("Start",$r.start)
             if r.kind != .render {
-                NumberField("Minutes",$r.minutes)
-                OptionalDate("End",$r.end)
-                OptionalDate("Due",$r.due)
+                if r.kind != .project { NumberField("Minutes",$r.minutes) }
+                OptionalDate("End",$r.end,suggested:r.start?.addingTimeInterval(Double(max(1,min(r.minutes,525600)))*60))
+                OptionalDate("Due",$r.due,suggested:r.end ?? max(.now,r.start ?? .now))
             }
             OptionalDate("Reminder",$r.reminder)
             if r.reminder != nil {
@@ -238,6 +239,7 @@ struct Editor: View {
     }
     func commit() {
         var value = r
+        if r.kind == .link { value.url = r.url.trimmingCharacters(in:.whitespacesAndNewlines) }
         if value.kind.timer && existing == nil { value.status = startNow ? .running : .pending }
         if value.reminder == nil { value.alarm = false }
         if value.due != existing?.due && future { value.rule.anchor = value.due; value.rule.index = 0; value.rule.series = UUID() }

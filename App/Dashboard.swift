@@ -155,7 +155,7 @@ struct DashboardSettings: View {
                     Button(card.rawValue,systemImage:"plus") { store.change { $0.settings.cards.append(card) } }
                 }
             }.glassRow()
-            Button("Reset layout") { store.change { $0.settings.cards = Card.allCases } }
+            Button("Reset layout") { store.change { $0.settings.cards = Card.initial } }
         }.litPage().environment(\.editMode,.constant(.active)).navigationTitle("Dashboard")
     }
 }

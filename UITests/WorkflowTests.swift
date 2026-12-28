@@ -1,5 +1,11 @@
 import XCTest
 final class WorkflowTests: XCTestCase {
+    @MainActor private func keep(_ name:String) {
+        let image = XCTAttachment(screenshot:XCUIScreen.main.screenshot())
+        image.name = "PrePro-" + name
+        image.lifetime = .keepAlways
+        add(image)
+    }
     private func tapTopmost(_ id: String, in app: XCUIApplication) -> Bool {
         let query = app.buttons.matching(identifier: id)
         guard query.firstMatch.waitForExistence(timeout: 6),
@@ -15,7 +21,7 @@ final class WorkflowTests: XCTestCase {
         app.launch()
         for page in ["Home","Planner","Settings","Studio"] {
             let button = app.tabBars.buttons[page]
-            XCTAssertTrue(button.waitForExistence(timeout:15)); button.tap()
+            XCTAssertTrue(button.waitForExistence(timeout:15)); button.tap(); keep(page)
         }
         let add = app.buttons["newRecord"]
         XCTAssertTrue(add.waitForExistence(timeout:5)); add.tap()
@@ -26,28 +32,62 @@ final class WorkflowTests: XCTestCase {
         title.tap(); title.typeText("First film")
         app.buttons["save"].tap()
         XCTAssertTrue(app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS 'First film'")).firstMatch.waitForExistence(timeout:6))
+        keep("Project-list")
         guard tapTopmost("item.Project", in: app) else { XCTFail(app.debugDescription); return }
         let render = app.buttons["render"]
         guard render.waitForExistence(timeout:6) else { XCTFail(app.debugDescription); return }
         render.tap()
         guard title.waitForExistence(timeout:6) else { XCTFail(app.debugDescription); return }
         title.tap(); title.typeText("Opening shot"); app.buttons["save"].tap()
+        keep("Project-overview")
         guard tapTopmost("item.Render", in: app) else { XCTFail(app.debugDescription); return }
         for label in ["Pause","Resume","Confirm complete"] {
             let control = app.buttons[label].firstMatch
             guard control.waitForExistence(timeout:6) else { XCTFail(app.debugDescription); return }
+            if label == "Pause" { keep("Render") }
             control.tap()
         }
         XCTAssertTrue(app.buttons["Restart"].waitForExistence(timeout:5))
         app.tabBars.buttons["AR"].tap()
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout:5))
+        keep("AR-fallback")
         app.tabBars.buttons["Home"].tap()
+        keep("Dashboard")
         app.terminate(); app.launch()
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout:10))
         app.tabBars.buttons["Studio"].tap()
         XCTAssertTrue(app.buttons["item.Project"].firstMatch.waitForExistence(timeout:6))
     }
 
+    @MainActor func testSettingsRoutesAndPersistence() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout:15))
+        settings.tap()
+        for name in ["App icon","Dashboard","Appearance"] {
+            let link = app.buttons[name].firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout:6))
+            link.tap()
+            XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout:6))
+            keep(name)
+            if name != "Appearance" { app.navigationBars.buttons.firstMatch.tap() }
+        }
+        let control = app.switches["boldText"].firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout:6))
+        if !control.isHittable { app.swipeUp() }
+        let before = try XCTUnwrap(control.value as? String)
+        control.coordinate(withNormalizedOffset:CGVector(dx:0.91,dy:0.5)).tap()
+        let after = try XCTUnwrap(control.value as? String)
+        XCTAssertNotEqual(after,before)
+        app.terminate(); app.launch()
+        XCTAssertTrue(settings.waitForExistence(timeout:15))
+        settings.tap(); app.buttons["Appearance"].firstMatch.tap()
+        XCTAssertTrue(control.waitForExistence(timeout:6))
+        XCTAssertEqual(control.value as? String,after)
+        control.coordinate(withNormalizedOffset:CGVector(dx:0.91,dy:0.5)).tap()
+    }
     @MainActor func testStudioAndStory() throws {
         let app = XCUIApplication()
         app.launch()
@@ -60,6 +100,7 @@ final class WorkflowTests: XCTestCase {
         tools.tap()
         let stories = app.buttons["Stories"].firstMatch
         XCTAssertTrue(stories.waitForExistence(timeout:6))
+        keep("Creative-tools")
         stories.tap()
         let create = app.buttons["newRecord"].firstMatch
         XCTAssertTrue(create.waitForExistence(timeout:6))
@@ -88,6 +129,7 @@ final class WorkflowTests: XCTestCase {
         XCTAssertTrue(app.buttons["4 digits"].waitForExistence(timeout:6))
         app.buttons["4 digits"].tap()
         app.buttons["Continue"].tap()
+        keep("Password")
         for i in 1...4 { app.buttons["digit\(i)"].tap() }
         XCTAssertTrue(app.staticTexts["Enter again"].waitForExistence(timeout:5))
         app.buttons["Cancel"].tap()

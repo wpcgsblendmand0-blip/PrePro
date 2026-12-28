@@ -39,9 +39,13 @@ private struct Surface: ViewModifier {
         if opaque {
             content.background(Color(uiColor:.secondarySystemGroupedBackground),in:shape)
         } else if interactive {
-            content.glassEffect(.regular.tint(tint).interactive(),in:shape)
+            content.contentShape(shape).background {
+                Color.clear.glassEffect(.regular.tint(tint).interactive(),in:shape).allowsHitTesting(false)
+            }
         } else {
-            content.glassEffect(.regular.tint(tint),in:shape)
+            content.background {
+                Color.clear.glassEffect(.regular.tint(tint),in:shape).allowsHitTesting(false)
+            }
         }
     }
 }
@@ -51,7 +55,7 @@ extension View {
     }
     func litPage() -> some View { scrollContentBackground(.hidden).background(CanvasLight()) }
     func glassRow(_ color:Color? = nil) -> some View {
-        listRowSeparator(.hidden).listRowBackground(Color.clear.crystal(color,radius:20).padding(.vertical,3))
+        listRowSeparator(.hidden).listRowBackground(Color.clear.crystal(color,radius:20).padding(.vertical,3).allowsHitTesting(false))
             .listRowInsets(EdgeInsets(top:16,leading:17,bottom:16,trailing:17))
     }
 }
@@ -84,9 +88,9 @@ struct Portal<Destination: View>: View {
                 }
                 Spacer(minLength:4)
                 Image(systemName:"chevron.forward").font(.footnote.bold()).foregroundStyle(.secondary)
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(16).contentShape(Rectangle())
-                .crystal(color,press:true,radius:23)
-        }.buttonStyle(.plain).accessibilityLabel(title)
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(10).contentShape(Rectangle())
+        }.buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius:23)).tint(color.opacity(0.14))
+            .foregroundStyle(.primary).accessibilityLabel(title)
     }
 }
 struct PanelPage<BodyContent: View>: View {
@@ -94,7 +98,7 @@ struct PanelPage<BodyContent: View>: View {
     @ViewBuilder var content: () -> BodyContent
     var body: some View {
         ScrollView {
-            LazyVStack(alignment:.leading,spacing:14,content:content).padding(.horizontal,18).padding(.vertical,12)
+            VStack(alignment:.leading,spacing:14,content:content).padding(.horizontal,18).padding(.vertical,12)
         }.background(CanvasLight()).navigationTitle(title)
     }
 }

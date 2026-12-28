@@ -1,6 +1,6 @@
 # Release test plan
 
-Record the commit, build number, hardware, OS, Xcode, locale, timezone, accessibility configuration and test data size for each run. Attach logs or a screen recording with private data removed. A successful compilation is insufficient for a behavior check. Run on the smallest supported iPhone size, a large iPhone, an iOS 26.0 device and a recent compatible release. Stop release for data loss, lock bypass, navigation failure, unsupported distribution or broken tracking.
+Record the commit, build number, hardware, OS, Xcode, locale, timezone, accessibility configuration and test data size for each run. Attach logs or a screen recording with private data removed. A successful compilation is insufficient for a behavior check. Run on the smallest supported iPhone size, a large iPhone, an iOS 26.0 device and a recent compatible release. Confirm Studio → + → Project and Studio → + → Studio, including cancellation. Test the seven Planner date targets, day and week swipes and drag cancellation. Test four and six digits plus upgraded legacy passwords. Record the camera format and compare measured render frame times with requested settings. Stop release for data loss, lock bypass, navigation failure, unsupported distribution or broken tracking.
 
 ## Repeatable automation
 
@@ -8,7 +8,7 @@ Run swift test and the PrePro scheme test action as described in Build.md. Verif
 
 |Area|Exercise|Expected observation|
 |---|---|---|
-|Startup and navigation|Cold start offline, tap and drag all six destinations, reselect, open editor, open keyboard, rotate, dismiss, repeat after background and relaunch|No hidden destination, blocked touches or landscape layouts. Saved items survive.|
+|Startup and navigation|Cold start offline, tap all five native tabs and slide the system selection indicator, reselect, open editor, open keyboard, rotate, dismiss, repeat after background and relaunch|No hidden destination, blocked touches or landscape layouts. Saved items survive.|
 |Lock|Enable PIN with and without Face ID, retry bad input, background and idle, cancel biometrics, open a deep link, change then disable with current PIN|Retry delay persists, app switcher hides work, protected data stays unavailable until successful authentication. Verify group cache and Spotlight are cleared.|
 |Dashboard|Empty library, add actual work, reorder, hide, reset and scope by project. Exercise all cards|Counts match filtered records. No synthetic values. Required completion excludes cancelled tasks.|
 |Projects|Create, edit, duplicate with and without tasks, pin, favorite, archive, search, filter, change view, bulk delete, restore, and cancel permanent deletion|Relationships remain valid. Completion with pending required tasks warns. Final permanent deletion cascades after explicit confirmation.|

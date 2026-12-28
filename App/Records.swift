@@ -24,6 +24,7 @@ struct TimerInfo: View {
 struct RecordRow: View {
     @Environment(Store.self) var store
     var r: Record
+    var showJobs = true
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
@@ -42,7 +43,7 @@ struct RecordRow: View {
             if r.kind == .project {
                 if let value = store.db.progress(r.id) { WorkMeter(project:r.id,value:value) }
                 else { Text("No required tasks").font(.subheadline).foregroundStyle(.secondary) }
-                ForEach(store.db.active.filter { $0.project == r.id && $0.kind == .render && !$0.status.closed }) { job in
+                ForEach(store.db.active.filter { showJobs && $0.project == r.id && $0.kind == .render && !$0.status.closed }) { job in
                     Label(job.title,systemImage:"cube").font(.subheadline)
                     TimerInfo(r:job)
                 }
@@ -54,7 +55,7 @@ struct RecordLink: View {
     @Environment(Store.self) var store
     let r: Record
     var body: some View {
-        NavigationLink { Detail(id:r.id) } label: { RecordRow(r:r) }
+        NavigationLink { Detail(id:r.id) } label: { RecordRow(r:r).allowsHitTesting(false).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()) }
             .accessibilityIdentifier("item." + r.kind.rawValue)
             .glassRow(r.kind.hue)
             .contextMenu {
@@ -102,11 +103,12 @@ struct Detail: View {
     @State private var editor: Record?
     @State private var destructive = ""
     @State private var duplicate = false
+    @State private var selectedJob: UUID?
     var body: some View {
         Group {
             if let r = store.db.get(id) {
                 List {
-                    Section("Overview") { RecordRow(r:r).glassRow(r.kind.hue) }
+                    Section("Overview") { RecordRow(r:r,showJobs:false).glassRow(r.kind.hue) }
                     if r.deleted != nil {
                         Button("Restore") { store.change { $0.restore(id) } }
                         Button("Permanently delete",role:.destructive) { destructive = "Delete forever" }
@@ -168,13 +170,30 @@ struct Detail: View {
                     }
                 } message: { Text(destructive == "Delete forever" ? "All related work will be permanently removed." : "This changes the current session.") }
             } else { ContentUnavailableView("Item unavailable",systemImage:"folder.badge.questionmark") }
-        }.sheet(item:$editor) { Editor(r:$0) }
+        }.navigationDestination(item:$selectedJob) { jobID in Detail(id:jobID) }
+        .sheet(item:$editor) { Editor(r:$0) }
     }
     @ViewBuilder func project(_ r: Record) -> some View {
         let jobs = store.db.active.filter { $0.project == id && $0.kind == .render }
         if !jobs.isEmpty {
             Section("Render history and estimates") {
-                ForEach(jobs.sorted(by:{ $0.updated > $1.updated })) { RecordLink(r:$0) }
+                ForEach(jobs.sorted(by:{ $0.updated > $1.updated })) { job in
+                    Button {
+                        selectedJob = job.id
+                    } label: {
+                        VStack(alignment:.leading,spacing:10) {
+                            HStack {
+                                Mark(name:"cube.fill",color:.purple)
+                                Text(job.title).font(.title3.bold()).lineLimit(2)
+                                Spacer()
+                                Image(systemName:"chevron.forward").foregroundStyle(.secondary)
+                            }
+                            TimerInfo(r:job).allowsHitTesting(false)
+                        }.padding(17).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                            .crystal(.purple,press:true)
+                    }.buttonStyle(.plain).accessibilityIdentifier("item.Render")
+                    .listRowInsets(EdgeInsets(top:5,leading:0,bottom:5,trailing:0)).listRowBackground(Color.clear)
+                }
             }.glassRow()
         }
         Section("Production") {
@@ -228,7 +247,7 @@ struct Detail: View {
                 Button("Stop",role:.destructive) { destructive = "Stop" }
             }
             Button("Restart",role:.destructive) { destructive = "Restart" }
-        }.glassRow()
+        }.glassRow().buttonStyle(.borderless)
     }
     func changeStatus(_ r: Record,_ status: Status) { var copy = r; copy.status = status; _ = store.save(copy) }
 }

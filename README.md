@@ -4,13 +4,14 @@
 
 A private offline-first iPhone workspace for project planning, scripts, tasks, schedules and render estimates. Built in SwiftUI for iOS 26.0 or later in portrait, with a WidgetKit extension and an ARKit workspace. The application does not require an account. Web pages need internet access.
 
-**Development build.** Review the [acceptance matrix](Docs/Matrix.md) before relying on the app. A signed distribution and physical device acceptance are outstanding.
+**Private development build · version 1.0.0 (2).** Review the [acceptance matrix](Docs/Matrix.md) before relying on the app. A signed distribution and physical device acceptance are outstanding.
 
 ## Open the project
 
 On a compatible Mac with Xcode and XcodeGen installed, run the following at the checkout root.
 
 ```sh
+git switch prepro/glass-studio-v2
 swift test
 xcodegen generate
 open PrePro.xcodeproj
@@ -20,10 +21,9 @@ Choose the PrePro scheme and an iOS 26 iPhone simulator. For hardware use, confi
 
 ## Find your way around
 
-- **Home** shows selected dashboard cards, scoped project data, search and voice review.
-- **Projects** organizes work, production records and render estimates. The cube starts a new estimate inside a project.
-- **Studio** covers structured text, version snapshots, research links and calculators.
-- **Planner** includes an agenda, overdue recovery, conflict warnings and focus sessions.
+- **Home** shows Quick Actions and populated dashboard cards. Search and voice review are available from the toolbar.
+- **Studio** opens the project list. The plus menu offers Project or Studio. Creative tools include stories, scripts, voiceover, research and calculators. The cube opens the render editor inside a project.
+- **Planner** includes an agenda, day drop targets, overdue recovery, conflict warnings and focus sessions.
 - **AR** can place up to fifteen planning panels on supported hardware. Its list offers access without tracking.
 - **Settings** controls appearance, alerts, privacy, lock, retention and local backup.
 

@@ -177,6 +177,7 @@ enum Card: String, CaseIterable, Codable {
     case milestones = "Milestones", stories = "Story progress", week = "Weekly analytics", health = "Project health"
     case activity = "Recent activity", suggestions = "Suggestions", quick = "Quick actions", focus = "Focus sessions"
     case pending = "Pending confirmations", year = "Annual overview"
+    static var initial: [Self] { [.quick] + allCases.filter { $0 != .quick } }
 }
 enum Notice: String, CaseIterable, Codable {
     case morning, task, deadline, render, confirmation, overdue, upcoming, recurring, milestone, focus, evening, weekly, conflict, inactive, retention
@@ -193,7 +194,7 @@ struct Preferences: Codable, Equatable {
     var cameraPreference: Int?
     var theme = 0, years = 5, wpm = 145, workStart = 9, workEnd = 18, panelLimit = 15
     var fps = 24.0, seconds = 15.0, buffer = 0.0
-    var cards = Card.allCases
+    var cards = Card.initial
     var filter: UUID?
     var notices = [String:NoticeRule]()
     var privateWidgets = true, privateNotices = true, spoken = false, intelligence = false

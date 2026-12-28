@@ -23,13 +23,28 @@ jobs:
         run: bash Tools/ci.sh device
       - if: ${{ !inputs.core_only }}
         run: bash Tools/ci.sh test
+      - if: always() && !inputs.core_only
+        name: Export simulator captures
+        run: |
+          if [ -d Build/Tests.xcresult ]; then
+            xcrun xcresulttool export attachments --path Build/Tests.xcresult --output-path Build/Screens
+          fi
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && !inputs.core_only
         with:
           name: PrePro-${{ github.sha }}
           path: |
             Build/*.log
             Build/*.ipa
             Build/SHA256SUMS
-            Build/Tests.xcresult
+            Build/Screens/*.png
+            Build/Screens/*.jpg
+            Build/Screens/*.jpeg
+            Build/Screens/manifest.json
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: TestResult-${{ github.sha }}
+          path: Build/Tests.xcresult
           retention-days: 7

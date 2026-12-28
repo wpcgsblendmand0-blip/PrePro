@@ -88,11 +88,16 @@ extension Store {
             }
         }
         try Task.checkCancellation()
-        try await live(db,privateMode:privateMode || !(db.settings.showLive ?? !db.settings.privateWidgets),active:active)
+        let liveError: Error?
+        do {
+            try await live(db,privateMode:privateMode || !(db.settings.showLive ?? !db.settings.privateWidgets),active:active)
+            liveError = nil
+        } catch { liveError = error }
         try Task.checkCancellation()
         await index(db,privateMode:privateMode)
         try Task.checkCancellation()
         try await alarms(db,privateMode:privateMode)
+        if let liveError { throw liveError }
     }
     static func alarms(_ db: Library,privateMode: Bool) async throws {
         let manager = AlarmManager.shared

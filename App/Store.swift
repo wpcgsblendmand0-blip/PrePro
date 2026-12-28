@@ -142,7 +142,7 @@ enum Page: String, CaseIterable, Hashable {
     func draft(_ kind: Kind, project: UUID? = nil) -> Record {
         var r = Record(kind,project:kind == .project ? nil : project)
         r.render.seconds = prefs.seconds; r.render.buffer = prefs.buffer; r.fps = prefs.fps; r.rule.interval = prefs.recurrence
-        if kind == .block || kind == .project || kind == .render { r.start = .now }
+        if kind == .block || kind == .render { r.start = .now }
         if kind == .block { r.end = Date().addingTimeInterval(3600) }
         if kind == .focus { r.title = "Focus"; r.status = .running }
         return r

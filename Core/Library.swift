@@ -52,21 +52,32 @@ struct Library: Codable, Equatable {
                   p.url.isEmpty || safeURL(p.url) != nil else { throw Issue("Invalid spatial panel.") }
         }
         for r in items {
-            guard !r.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, r.kind.states.contains(r.status),
-                  r.minutes > 0, r.minutes <= 525600, r.fps > 0, r.fps <= 10000,
-                  (0...1e12).contains(r.duration), (0...3).contains(r.priority), (0...14).contains(r.color),
+            guard !r.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
+                throw Issue("Enter a title for this \(r.kind.rawValue.lowercased()).")
+            }
+            guard r.kind.states.contains(r.status) else { throw Issue("Choose a valid status for \(r.title).") }
+            if r.kind == .link && safeURL(r.url) == nil {
+                throw Issue("Enter an HTTPS address for the research link “\(r.title)”.")
+            }
+            guard (1...525600).contains(r.minutes) else { throw Issue("Enter minutes between 1 and 525600 for \(r.title).") }
+            guard r.fps > 0, r.fps <= 10000 else { throw Issue("FPS must be greater than 0 and at most 10000.") }
+            guard (0...1e12).contains(r.duration) else { throw Issue("Check the duration of \(r.title).") }
+            guard r.rule.unit == .none || (r.due != nil && (1...365).contains(r.rule.interval)) else {
+                throw Issue("Set a due date and repeat interval for \(r.title).")
+            }
+            guard (0...3).contains(r.priority), (0...14).contains(r.color),
                   (0...1440).contains(r.followUp), (1...10000).contains(r.order), (0...100000).contains(r.rule.index),
                   (r.deleted == nil) == (r.deletedBy == nil),
                   r.deletedBy == nil || lookup[r.deletedBy!]?.deleted != nil,
                   r.status.closed == (r.closedAt != nil),
                   (r.status == .running) == (r.watch.since != nil),
-                  r.kind != .link || safeURL(r.url) != nil, r.watch.bank >= 0, r.watch.baseline >= 0,
-                  r.rule.unit == .none || (r.due != nil && (1...365).contains(r.rule.interval)),
-                  r.kind != .project || r.project == nil else { throw Issue("Check the title, status, duration, dates and HTTPS address.") }
+                  r.watch.bank >= 0, r.watch.baseline >= 0,
+                  r.kind != .project || r.project == nil else { throw Issue("Check the record details for \(r.title).") }
             let dates = [r.created,r.updated,r.start,r.due,r.end,r.closedAt,r.deleted,r.reminder,r.rule.anchor,r.rule.until,r.watch.since].compactMap { $0 }
             guard dates.allSatisfy({ $0 >= .distantPast && $0 <= .distantFuture }) else { throw Issue("Date out of range.") }
-            if let start = r.start, (r.end ?? .distantFuture) < start || (r.due ?? .distantFuture) < start {
-                throw Issue("An end or deadline cannot precede its start.")
+            if let start = r.start {
+                if let end = r.end, end < start { throw Issue("Choose an end on or after the start of \(r.title).") }
+                if let due = r.due, due < start { throw Issue("Choose a due date on or after the start of \(r.title).") }
             }
             if let project = r.project {
                 guard let parent = lookup[project], parent.kind == .project, parent.deleted == nil || r.deleted != nil else { throw Issue("Select an available project.") }

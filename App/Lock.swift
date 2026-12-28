@@ -151,6 +151,16 @@ struct PINSetup: View {
             guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,error:nil),context.biometryType == .faceID else {
                 errorText = "Set up Face ID in iPhone Settings or turn off this option."; return
             }
+            busy = true
+            Task {
+                defer { busy = false }
+                do {
+                    let ok = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,localizedReason:"Enable Face ID for PrePro")
+                    guard ok else { return }
+                    step = .enter; errorText = ""
+                } catch { errorText = error.localizedDescription }
+            }
+            return
         }
         step = .enter; errorText = ""
     }

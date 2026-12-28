@@ -9,6 +9,7 @@ import AVFoundation
     @Published var transcript = ""
     @Published var message = ""
     @Published var listening = false
+    @Published var completedRequest: UUID?
     let engine = AVAudioEngine()
     let voice = AVSpeechSynthesizer()
     private var task: SFSpeechRecognitionTask?
@@ -45,7 +46,7 @@ import AVFoundation
                     guard let self, id == self.token else { return }
                     if let result { self.transcript = result.bestTranscription.formattedString }
                     if let error { self.stop(); self.message = error.localizedDescription }
-                    else if result?.isFinal == true { self.stop() }
+                    else if result?.isFinal == true { self.stop(); self.completedRequest = id }
                 }
             }
         } catch { stop(); message = error.localizedDescription }
@@ -93,7 +94,7 @@ struct AssistantView: View {
                 }
                 if !speech.message.isEmpty { Text(speech.message) }
                 Button("Cancel and clear") { speech.stop(); speech.transcript = ""; result = ""; matches = []; reasoning?.cancel() }
-                Text("Start with project, task, note, story, search, remind, complete, render or focus. Set reminder details in the preview. Commands use English keywords.").font(.caption)
+                Text("Say “Create a task check lighting” or “Plan my day”. Pause for two seconds to preview. Commands use English keywords.").font(.subheadline)
                 Button("Preview command") { command() }.disabled(speech.listening || speech.transcript.isEmpty)
             }.glassRow()
             Section("Review local work") {
@@ -110,6 +111,17 @@ struct AssistantView: View {
                 store.voiceRequest = nil; speech.transcript = request
                 command()
             } else if listenOnOpen { await speech.begin(store.prefs.language) }
+        }
+        .task(id:speech.transcript) {
+            guard speech.listening && !speech.transcript.isEmpty else { return }
+            do { try await Task.sleep(for:.seconds(2)) } catch { return }
+            if speech.listening && phase == .active { speech.stop(); command() }
+        }
+        .onChange(of:speech.completedRequest) { _,id in
+            if id != nil && phase == .active && !speech.transcript.isEmpty { command() }
+        }
+        .onChange(of:store.voiceRequest) { _,v in
+            if let v { speech.stop(); store.voiceRequest = nil; speech.transcript = v; command() }
         }
         .confirmationDialog(candidate.map { "Review \($0.kind.rawValue) · \($0.title) · \($0.status.rawValue)?" } ?? "Review?",isPresented:$confirm,titleVisibility:.visible) {
             Button("Yes, review before saving") { draft = candidate }

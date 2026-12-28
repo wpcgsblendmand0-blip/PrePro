@@ -32,7 +32,7 @@ struct Appearance: View {
             Picker("Typeface",selection:Binding(get:{ store.prefs.fontStyle ?? 0 },set:{ x in store.change { $0.settings.fontStyle = x } })) {
                 Text("System").tag(0); Text("Rounded").tag(1); Text("Serif").tag(2)
             }.pickerStyle(.segmented).padding(10).crystal()
-            Toggle("Emphasize text",isOn:store.binding(\.bold)).padding(18).crystal()
+            Toggle("Emphasize text",isOn:store.binding(\.bold)).accessibilityIdentifier("boldText").padding(18).crystal()
             Toggle("Reduce motion",isOn:store.binding(\.reduceMotion)).padding(18).crystal()
             GroupTitle("Color theme")
             ForEach(Theme.all.indices,id:\.self) { i in

@@ -43,7 +43,7 @@ struct Root: View {
             else {
                 Shell()
                     .fontWeight(store.prefs.bold ? .semibold : nil)
-                    .simultaneousGesture(TapGesture().onEnded { _ in store.lastTouch = .now })
+                    .background(ActivityObserver(store:store))
                     .sheet(item:$state.editing) { Editor(r:$0) }
                     .sheet(isPresented:Binding(get:{ store.opened != nil },set:{ if !$0 { store.opened = nil } })) {
                         NavigationStack { if let id = store.opened { Detail(id:id) } }
@@ -107,5 +107,37 @@ struct Shell: View {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
         }
         .sensoryFeedback(.selection,trigger:store.page)
+    }
+}
+
+// Observe touches on the host window without participating in SwiftUI gesture selection.
+private struct ActivityObserver: UIViewRepresentable {
+    let store: Store
+    func makeUIView(context:Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        probe.recorder.onTouch = { [weak store] in store?.lastTouch = .now }
+        return probe
+    }
+    func updateUIView(_ uiView:Probe,context:Context) {}
+    final class Probe: UIView {
+        let recorder = Recorder(target:nil,action:nil)
+        override func willMove(toWindow newWindow:UIWindow?) {
+            window?.removeGestureRecognizer(recorder)
+            super.willMove(toWindow:newWindow)
+            recorder.cancelsTouchesInView = false
+            recorder.delaysTouchesBegan = false
+            recorder.delaysTouchesEnded = false
+            newWindow?.addGestureRecognizer(recorder)
+        }
+    }
+    final class Recorder: UIGestureRecognizer {
+        var onTouch: (() -> Void)?
+        override func touchesBegan(_ touches: Set<UITouch>,with event:UIEvent) {
+            onTouch?()
+            state = .failed
+        }
+        override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+        override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
     }
 }

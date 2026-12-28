@@ -8,7 +8,8 @@ extension Library {
         let tasks = unfinished.filter { $0.kind.taskLike }
         switch card {
         case .brief: return tasks.filter { today($0.due ?? $0.start) || $0.overdue(now) }.sorted { $0.priority > $1.priority }
-        case .projects,.health: return unfinished.filter { $0.kind == .project && [.active,.production,.ready].contains($0.status) }
+        case .health: return unfinished.filter { $0.kind == .project && ($0.overdue(now) || progress($0.id) != nil) }
+        case .projects: return unfinished.filter { $0.kind == .project && [.active,.production,.ready].contains($0.status) }
         case .soon: return unfinished.filter { $0.status == .soon || ($0.start ?? .distantPast) > now }.sorted { ($0.start ?? now) < ($1.start ?? now) }
         case .renders: return unfinished.filter { $0.kind == .render }
         case .today: return tasks.filter { today($0.due) || today($0.start) }

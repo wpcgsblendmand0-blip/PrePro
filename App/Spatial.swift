@@ -245,6 +245,7 @@ struct RoomView: UIViewRepresentable {
         c.refresh()
     }
     static func dismantleUIView(_ view: ARView,coordinator: Coordinator) {
+        for work in coordinator.textures.values { work.cancel() }
         coordinator.tick?.invalidate(); view.session.pause(); view.session.delegate = nil
         view.scene.anchors.removeAll()
     }
@@ -254,6 +255,7 @@ struct RoomView: UIViewRepresentable {
         var tick: Timer?
         var anchored = [UUID:AnchorEntity]()
         var keys = [UUID:String]()
+        var textures = [UUID:Task<Void,Never>]()
         var waiting = false, adequate = false
         var gesture: Panel?
         var offset = SIMD3<Float>.zero
@@ -345,6 +347,7 @@ struct RoomView: UIViewRepresentable {
             }
             let visible = owner.panels.filter { !$0.hidden }
             for id in Array(anchored.keys) where !visible.contains(where:{ $0.id == id }) {
+                textures.removeValue(forKey:id)?.cancel()
                 anchored.removeValue(forKey:id)?.removeFromParent(); keys.removeValue(forKey:id)
             }
             for (i,p) in visible.enumerated() {
@@ -374,7 +377,12 @@ struct RoomView: UIViewRepresentable {
                 }
                 let timed = p.type == .renders || p.type == .focus
                 let refreshSlot = timed ? Int(Date().timeIntervalSince1970) / (thermal.rawValue >= 2 ? 30 : 5) : 0
-                let key = "\(p)-\(owner.signal)-\(owner.selected == p.id)-\(thermal.rawValue)-\(refreshSlot)"
+                let items = owner.store.db.panelData(p).prefix(4)
+                let content = items.map { r in
+                    let progress = r.kind == .project ? owner.store.db.progress(r.id) ?? -1 : -1
+                    return "\(r.id)-\(r.updated.timeIntervalSince1970)-\(progress)"
+                }.joined()
+                let key = "\(p)-\(content)-\(owner.store.prefs.theme)-\(owner.selected == p.id)-\(thermal.rawValue)-\(refreshSlot)"
                 if keys[p.id] == key { continue }
                 let anchor = AnchorEntity(world:simd_float4x4(values:p.transform))
                 let model = ModelEntity(mesh:.generatePlane(width:0.56,height:0.34,cornerRadius:0.024))
@@ -382,15 +390,27 @@ struct RoomView: UIViewRepresentable {
                 model.scale = SIMD3(repeating:p.scale)
                 model.orientation = simd_quatf(angle:p.angle,axis:[0,0,1])
                 model.collision = CollisionComponent(shapes:[.generateBox(size:[0.56,0.34,0.012])])
-                if let cg = draw(p,small:thermal.rawValue >= 2 || owner.store.prefs.quality == 0),
-                   let texture = try? TextureResource.generate(from:cg,options:.init(semantic:.color)) {
-                    var material = UnlitMaterial()
-                    material.color = .init(tint:.white,texture:.init(texture))
-                    model.model?.materials = [material]
+                guard let cg = draw(p,small:thermal.rawValue >= 2 || owner.store.prefs.quality == 0) else { continue }
+                textures[p.id]?.cancel()
+                keys[p.id] = key
+                textures[p.id] = Task { @MainActor [weak self,weak view] in
+                    do {
+                        let texture = try await TextureResource(image:cg,options:.init(semantic:.color))
+                        guard !Task.isCancelled,let self,let view,self.keys[p.id] == key else { return }
+                        var material = UnlitMaterial()
+                        material.color = .init(tint:.white,texture:.init(texture))
+                        model.model?.materials = [material]
+                        self.anchored[p.id]?.removeFromParent()
+                        anchor.addChild(model); view.scene.addAnchor(anchor)
+                        self.anchored[p.id] = anchor
+                        self.textures[p.id] = nil
+                    } catch {
+                        if !Task.isCancelled {
+                            self?.keys[p.id] = nil
+                            self?.owner.status = "Panel preview unavailable. Use the panel list."
+                        }
+                    }
                 }
-                anchored[p.id]?.removeFromParent()
-                anchor.addChild(model); view.scene.addAnchor(anchor)
-                anchored[p.id] = anchor; keys[p.id] = key
             }
         }
         func draw(_ p: Panel,small: Bool) -> CGImage? {
