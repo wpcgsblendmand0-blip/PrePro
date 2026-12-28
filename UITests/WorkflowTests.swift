@@ -56,6 +56,35 @@ final class WorkflowTests: XCTestCase {
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(focus.waitForExistence(timeout:6))
     }
+    @MainActor func testCleanViewSwipeAndTap() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let ar = app.tabBars.buttons["AR"]
+        XCTAssertTrue(ar.waitForExistence(timeout:15))
+        ar.tap()
+        let count = app.staticTexts["panelCount"].firstMatch
+        let button = app.buttons["hideControls"].firstMatch
+        let add = app.buttons["addPanel"].firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout:6))
+        let origin = count.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        origin.press(forDuration:0.08,thenDragTo:origin.withOffset(CGVector(dx:2,dy:170)))
+        XCTAssertTrue(add.waitForNonExistence(timeout:5))
+        XCTAssertFalse(ar.isHittable)
+        keep("Controls-hidden")
+        let middle = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.6))
+        middle.press(forDuration:0.08,thenDragTo:middle.withOffset(CGVector(dx:0,dy:-170)))
+        XCTAssertTrue(button.waitForExistence(timeout:5))
+        XCTAssertTrue(ar.waitForExistence(timeout:5))
+        button.tap()
+        XCTAssertTrue(add.waitForNonExistence(timeout:5))
+        middle.tap()
+        XCTAssertTrue(add.waitForExistence(timeout:5))
+        XCTAssertTrue(ar.waitForExistence(timeout:5))
+        add.tap()
+        XCTAssertTrue(app.navigationBars["New panel"].waitForExistence(timeout:5))
+        app.buttons["Cancel"].firstMatch.tap()
+    }
     @MainActor func testDestinationsAndCreation() throws {
         let app = XCUIApplication()
         app.launch()

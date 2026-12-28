@@ -162,6 +162,7 @@ struct Panel: Codable, Identifiable, Equatable {
     var transform: [Float] = []
     var scale: Float = 1, angle: Float = 0
     var normalScale: Float?
+    var centerOnPlacement: Bool?
     var locked = false, hidden = false, muted = true
 }
 struct Workspace: Codable, Equatable {

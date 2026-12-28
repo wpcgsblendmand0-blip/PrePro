@@ -129,13 +129,16 @@ struct PlaneSearch: View {
         glass.contentView.addSubview(preview)
         glass.contentView.addSubview(web)
         matte.frame = bounds
+        matte.magnificationFilter = .linear
+        matte.minificationFilter = .linear
     }
     required init?(coder:NSCoder) { fatalError("Use init()") }
     func configure(_ p:Panel,room:RoomView.Coordinator) {
         let state = room.owner, active = p.id == state.selected
         let accent = UIColor(Theme.all[state.store.prefs.theme].accent)
-        layer.borderColor = (active ? accent : UIColor.white.withAlphaComponent(0.6)).cgColor
-        layer.borderWidth = active ? 2.2 : 0.9
+        let highlight = active && !state.clean
+        layer.borderColor = (highlight ? accent : UIColor.white.withAlphaComponent(0.55)).cgColor
+        layer.borderWidth = highlight ? 2.2 : 0.9
         let page = state.pages[p.id]
         let visible = page != nil && !(active && state.showingFocus)
         if visible, let page {
@@ -188,8 +191,8 @@ struct PlaneSearch: View {
         isHidden = !onScreen
     }
 
-    func apply(_ people:PeopleMatte?) {
-        guard let map = mapping, let people, let image = people.mask(map,depth:originDepth,window:bounds.size) else {
+    func apply(_ people:PeopleMatte?, fine:Bool) {
+        guard let map = mapping, let people, let image = people.mask(map,depth:originDepth,window:bounds.size,fine:fine) else {
             layer.mask = nil; return
         }
         matte.contents = image
@@ -235,6 +238,7 @@ struct PlaneSearch: View {
             }
             windows[p.id]?.configure(p,room:room)
         }
+        if room.owner.clean { pointer.isHidden = true }
         if room.owner.paused { pointer.isHidden = true; tracker.stop() }
     }
     func stop() {
@@ -291,11 +295,12 @@ struct PlaneSearch: View {
         if lastFrame-lastMask >= (windows.count > 5 ? 0.09 : 0.045) {
             lastMask = lastFrame
             let people = prefs.usesLayering ? PeopleMatte(frame:frame,size:view.bounds.size,hand:tracker.sample) : nil
-            for window in windows.values where !window.isHidden {
-                window.apply(people)
+            let fine = prefs.quality != 0 && ProcessInfo.processInfo.thermalState.rawValue < 2
+            for (id,window) in windows where !window.isHidden {
+                window.apply(people,fine:fine && id == room.owner.selected)
             }
         }
-        if let point = room.pointer, prefs.vectorGestures == true && !room.owner.paused {
+        if let point = room.pointer, prefs.vectorGestures == true && !room.owner.paused && !room.owner.clean {
             pointer.isHidden = false
             pointer.center = point
             pointer.backgroundColor = room.vector.held == nil ? .systemCyan : .systemGreen
