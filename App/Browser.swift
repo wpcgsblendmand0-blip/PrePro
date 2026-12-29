@@ -55,7 +55,7 @@ import Network
         }
     }
     override convenience init() { self.init(profile:WKWebsiteDataStore.nonPersistent(),spatial:false) }
-    init(profile:WKWebsiteDataStore,spatial:Bool) {
+    init(profile:WKWebsiteDataStore,spatial:Bool,initiallyQuiet:Bool = true) {
         self.spatial = spatial
         let config = WKWebViewConfiguration()
         config.websiteDataStore = profile
@@ -65,7 +65,7 @@ import Network
         if spatial {
             config.preferences.isElementFullscreenEnabled = false
             config.allowsAirPlayForMediaPlayback = false
-            config.userContentController.addUserScript(WKUserScript(source:WindowMedia.source(quiet:true),
+            config.userContentController.addUserScript(WKUserScript(source:WindowMedia.source(quiet:initiallyQuiet),
                 injectionTime:.atDocumentStart,forMainFrameOnly:false))
         }
         view = WKWebView(frame:.zero,configuration:config)

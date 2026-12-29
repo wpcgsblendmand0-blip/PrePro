@@ -116,44 +116,7 @@ struct SpatialView: View {
                     HStack {
                         Button("Focus",systemImage:"arrow.up.left.and.arrow.down.right") { focus = p }.disabled(p.hidden).accessibilityLabel("Focus")
                         Button(p.locked ? "Unlock" : "Lock",systemImage:p.locked ? "lock.open" : "lock") { edit(p) { $0.locked.toggle() } }
-                        Menu("More",systemImage:"ellipsis") {
-                            Button(p.normalScale == nil ? "Zoom in" : "Zoom out") { edit(p) { $0.toggleZoom() } }.disabled(p.locked)
-                            Button("Duplicate") {
-                                var copy = p; copy.id = UUID(); copy.transform = []; copy.hidden = false; copy.locked = false
-                                copy.centerOnPlacement = nil; copy.savedProfile = nil
-                                add(copy)
-                            }.disabled(full)
-                            if p.savedProfile != nil {
-                                Button("Close window") {
-                                    if store.change({ db in
-                                        db.workspace.panels.removeAll { $0.id == p.id }
-                                        db.workspace.selection = nil
-                                    }) { selected = nil }
-                                }
-                            } else {
-                                Button(p.hidden ? "Show" : "Minimize") { edit(p) { $0.hidden.toggle() } }
-                            }
-                            Button("Place in front") {
-                                edit(p) { $0.requestFrontPlacement() }
-                            }.disabled(p.locked).accessibilityIdentifier("placeInFront")
-                            if p.browser {
-                                if let page = browser.current, page.panelID == p.id {
-                                    Button("Fit or restore player") { page.fitPlayer() }
-                                    Button(p.muted ? "Unmute this tab" : "Mute this tab") {
-                                        edit(p) { $0.muted.toggle() }
-                                        page.muted = !p.muted; page.applyMute()
-                                    }
-                                }
-                                if p.savedProfile == nil {
-                                    Button("Save tab") { savingTab = true }.accessibilityIdentifier("saveTab")
-                                }
-                            }
-                            if p.savedProfile != nil {
-                                Button("Delete saved tab",role:.destructive) { close = true }
-                            } else {
-                                Button("Close panel",role:.destructive) { close = true }
-                            }
-                        }.accessibilityIdentifier("panelOptions")
+                        panelMenu(p)
                     }.buttonStyle(.glass).padding(6).simultaneousGesture(hideGesture)
                 }
             }.padding()
@@ -226,33 +189,7 @@ struct SpatialView: View {
                 }.presentationDragIndicator(.visible)
         }
         .sheet(isPresented:$listing) {
-            NavigationStack {
-                List {
-                    ForEach(panels) { p in
-                        Button {
-                            if p.hidden { edit(p) { $0.hidden = false } }
-                            selected = p.id; listing = false
-                        } label: {
-                            if p.browser {
-                                let label = URL(string:p.url)?.host ?? p.type.rawValue
-                                Label(label,systemImage:p.savedProfile == nil ? "safari" : "bookmark.fill")
-                                Text(p.hidden ? "Reopen" : browser.pages[p.id] != nil ? "Live" : "Tap to load").font(.caption)
-                            } else {
-                                Label(p.type.rawValue,systemImage:p.hidden ? "eye.slash" : p.locked ? "lock" : "rectangle")
-                            }
-                            if let r = store.db.get(p.project) { Text(r.title).font(.caption) }
-                        }
-                    }
-                    if available {
-                        Label("Automatic tracking",systemImage:"viewfinder").glassRow(.teal)
-                        Text("PrePro detects surfaces and restores your layout. Move slowly while it locates the room.").glassRow()
-                    }
-                    Button("Reset workspace",role:.destructive) { listing = false; reset = true }
-                    Text("Swipe down on the camera background to hide controls. Tap anywhere or swipe up to restore them.").glassRow()
-                    Text("Tap a browser to type. Double-tap for Focus, then swipe down to return the live page to its panel. Choose Browse to use website controls or Move to drag, pinch and rotate. Up to five live pages share the room. Only the selected tab has sound. Use More to save a tab or fit its video to the window.")
-                }.litPage().navigationTitle("Panels")
-                .toolbar { ToolbarItem { Button("Done") { listing = false } } }
-            }
+            panelList
         }
         .confirmationDialog("Save this tab on this iPhone?",isPresented:$savingTab,titleVisibility:.visible) {
             Button("Save tab") {
@@ -272,6 +209,75 @@ struct SpatialView: View {
         }
         .confirmationDialog("Remove room windows and the map? Saved tabs stay in your library.",isPresented:$reset,titleVisibility:.visible) {
             Button("Reset",role:.destructive) { if store.change({ db in db.workspace = Workspace(savedTabs:db.workspace.savedTabs) }) { RoomMap.remove(); session = UUID(); selected = nil } }
+        }
+    }
+    private func panelMenu(_ p:Panel) -> some View {
+        Menu("More",systemImage:"ellipsis") {
+            Button(p.normalScale == nil ? "Zoom in" : "Zoom out") { edit(p) { $0.toggleZoom() } }.disabled(p.locked)
+            Button("Duplicate") {
+                var copy = p; copy.id = UUID(); copy.transform = []; copy.hidden = false; copy.locked = false
+                copy.centerOnPlacement = nil; copy.savedProfile = nil
+                add(copy)
+            }.disabled(full)
+            if p.savedProfile != nil {
+                Button("Close window") {
+                    if store.change({ db in
+                        db.workspace.panels.removeAll { $0.id == p.id }
+                        db.workspace.selection = nil
+                    }) { selected = nil }
+                }
+            } else {
+                Button(p.hidden ? "Show" : "Minimize") { edit(p) { $0.hidden.toggle() } }
+            }
+            Button("Place in front") {
+                edit(p) { $0.requestFrontPlacement() }
+            }.disabled(p.locked).accessibilityIdentifier("placeInFront")
+            if p.browser {
+                if let page = browser.current, page.panelID == p.id {
+                    Button("Fit or restore player") { page.fitPlayer() }
+                    Button(p.muted ? "Unmute this tab" : "Mute this tab") {
+                        edit(p) { $0.muted.toggle() }
+                        page.muted = !p.muted; page.applyMute()
+                    }
+                }
+                if p.savedProfile == nil {
+                    Button("Save tab") { savingTab = true }.accessibilityIdentifier("saveTab")
+                }
+            }
+            if p.savedProfile != nil {
+                Button("Delete saved tab",role:.destructive) { close = true }
+            } else {
+                Button("Close panel",role:.destructive) { close = true }
+            }
+        }.accessibilityIdentifier("panelOptions")
+    }
+    private var panelList:some View {
+        NavigationStack {
+            List {
+                ForEach(panels) { p in
+                    Button {
+                        if p.hidden { edit(p) { $0.hidden = false } }
+                        selected = p.id; listing = false
+                    } label: {
+                        if p.browser {
+                            let label = URL(string:p.url)?.host ?? p.type.rawValue
+                            Label(label,systemImage:p.savedProfile == nil ? "safari" : "bookmark.fill")
+                            Text(p.hidden ? "Reopen" : browser.pages[p.id] != nil ? "Live" : "Tap to load").font(.caption)
+                        } else {
+                            Label(p.type.rawValue,systemImage:p.hidden ? "eye.slash" : p.locked ? "lock" : "rectangle")
+                        }
+                        if let r = store.db.get(p.project) { Text(r.title).font(.caption) }
+                    }
+                }
+                if available {
+                    Label("Automatic tracking",systemImage:"viewfinder").glassRow(.teal)
+                    Text("PrePro detects surfaces and restores your layout. Move slowly while it locates the room.").glassRow()
+                }
+                Button("Reset workspace",role:.destructive) { listing = false; reset = true }
+                Text("Swipe down on the camera background to hide controls. Tap anywhere or swipe up to restore them.").glassRow()
+                Text("Tap a browser to type. Double-tap for Focus, then swipe down to return the live page to its panel. Choose Browse to use website controls or Move to drag, pinch and rotate. Up to five live pages share the room. Only the selected tab has sound. Use More to save a tab or fit its video to the window.")
+            }.litPage().navigationTitle("Panels")
+            .toolbar { ToolbarItem { Button("Done") { listing = false } } }
         }
     }
     func add(_ panel: Panel) {

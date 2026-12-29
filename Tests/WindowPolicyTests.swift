@@ -94,6 +94,7 @@ final class WindowPolicyTests: XCTestCase {
         p.toggleZoom(); XCTAssertEqual(p.scale,1.2)
         p.locked = true; p.toggleZoom(); XCTAssertEqual(p.scale,1.2)
         XCTAssertTrue(Preferences().usesLayering)
+        XCTAssertFalse(Preferences().mute)
         XCTAssertFalse(RoomRecovery.shouldRestart(tryingMap:true,normal:true,elapsed:13))
         XCTAssertTrue(RoomRecovery.shouldRestart(tryingMap:true,normal:false,elapsed:13))
         XCTAssertEqual(Set((0..<15).map { RoomRecovery.slot($0).row*10+RoomRecovery.slot($0).column }).count,15)

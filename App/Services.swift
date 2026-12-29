@@ -173,6 +173,7 @@ struct NotificationSettings: View {
     @State private var lockScreen = ""
     @State private var queued = 0
     @State private var alarmStatus = "Checking"
+    @State private var scheduled = Set<UUID>()
     @Environment(\.scenePhase) var phase
     @Environment(\.openURL) var open
     var body: some View {
@@ -210,6 +211,7 @@ struct NotificationSettings: View {
                         VStack(alignment:.leading) {
                             Text(item.title)
                             if let date = item.reminder { Text(date.formatted()).font(.subheadline) }
+                            Text(scheduled.contains(item.id) ? "Scheduled" : "Not scheduled").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -243,8 +245,18 @@ struct NotificationSettings: View {
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         queued = await center.pendingNotificationRequests().count
+        scheduled.removeAll()
         switch AlarmManager.shared.authorizationState {
-        case .authorized: alarmStatus = "Allowed · " + String((try? AlarmManager.shared.alarms.count) ?? 0) + " scheduled"
+        case .authorized:
+            do {
+                let installed = try AlarmManager.shared.alarms
+                for alarm in installed {
+                    if let date = store.db.get(alarm.id)?.reminder, alarm.schedule == .fixed(date) {
+                        scheduled.insert(alarm.id)
+                    }
+                }
+                alarmStatus = "Allowed · " + String(scheduled.count) + " scheduled"
+            } catch { alarmStatus = "Unable to check alarms" }
         case .denied: alarmStatus = "Denied · check iPhone Settings"
         default: alarmStatus = "Not requested"
         }

@@ -26,7 +26,7 @@ import ARKit
                 profile = temporary[p.id] ?? .nonPersistent()
                 temporary[p.id] = profile
             }
-            let page = WebSession(profile:profile,spatial:true)
+            let page = WebSession(profile:profile,spatial:true,initiallyQuiet:p.muted || p.id != target?.id)
             page.start(p.url,panel:p.id,store:store)
             pages[p.id] = page
         }
@@ -216,7 +216,7 @@ struct PlaneSearch: View {
                 let label = r.kind.timer ? clockText(r.left(.now)) : progress ?? r.status.rawValue
                 row.text = label+"   ·   "+r.title
             } else if i == 0 && !p.browser { row.text = "Open Focus to view or add work" }
-            else if i == 1 && p.browser && !visible { row.text = "Tap to activate this tab" }
+            else if i == 1 && p.browser && page == nil { row.text = "Tap to activate this tab" }
         }
     }
 

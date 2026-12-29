@@ -214,7 +214,7 @@ struct Editor: View {
                 OptionalDate("End",$r.end,suggested:r.start?.addingTimeInterval(Double(max(1,min(r.minutes,525600)))*60))
                 OptionalDate("Due",$r.due,suggested:r.end ?? max(.now,r.start ?? .now))
             }
-            OptionalDate("Reminder",$r.reminder)
+            OptionalDate("Reminder",$r.reminder,suggested:r.due.flatMap { $0 > .now ? $0 : nil } ?? Date().addingTimeInterval(3600))
             if r.reminder != nil {
                 Label("System alarm · Default sound",systemImage:"alarm.fill").foregroundStyle(.tint)
                 Text("Saving a future reminder schedules an iPhone alarm. Allow alarm access when prompted. Turn off Reminder to cancel it.").font(.subheadline)

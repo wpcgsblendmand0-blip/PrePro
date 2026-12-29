@@ -236,7 +236,12 @@ struct Preferences: Codable, Equatable {
     var notices = [String:NoticeRule]()
     var privateWidgets = true, privateNotices = true, spoken = false, intelligence = false
     var language = "en-US", quality = 1, timeout = 5, recurrence = 1
-    var bold = false, reduceMotion = false, mute = false, spotlight = false
+    var bold = false, reduceMotion = false, spotlight = false
+    var startMuted: Bool?
+    var mute: Bool {
+        get { startMuted ?? false }
+        set { startMuted = newValue }
+    }
     func rule(_ n: Notice) -> NoticeRule { notices[n.rawValue] ?? NoticeRule(hour: n == .evening ? 18 : 9) }
 }
 func clockText(_ interval: Double) -> String {

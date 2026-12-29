@@ -135,7 +135,16 @@ enum Page: String, CaseIterable, Hashable {
             try body(&copy)
             if copy == db { return true }
             try copy.validate()
-            let bytes = try JSONEncoder().encode(copy.durable)
+            let persist = copy.durable
+            // Changes confined to private windows do not write a journal or
+            // cause fresh alarm requests, widget reloads or Spotlight indexing.
+            if persist == db.durable {
+                let prior = db.workspace
+                db = copy; lastTouch = .now
+                windows.reconcile(previous:prior,workspace:copy.workspace)
+                return true
+            }
+            let bytes = try JSONEncoder().encode(persist)
             guard bytes.count <= 64*1024*1024 else { throw Issue("Library limit reached. Back up and remove unused history.") }
             let row = journal ?? DataV1.Journal(data:bytes)
             if journal == nil { context.insert(row) }
