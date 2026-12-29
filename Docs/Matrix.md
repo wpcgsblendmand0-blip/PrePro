@@ -1,5 +1,22 @@
 # Acceptance log
 
+## Build 9 source
+
+[Source report](Report.md) · [Private workflow](https://github.com/wpcgsblendmand0-blip/PrePro/actions/runs/52542338056)
+
+|Area|Checked behavior|Evidence|Result|
+|---|---|---|---|
+|F|Swift syntax and reference calculation of foreground filter weights|Local source and kernel checks|PASS|
+|F|Five synthetic 4K clips in desktop Chrome, six selection changes, mute flags, fit and embedded frame|Tools/test_media.py --4k|PASS|
+|F|WebKit playback, private and saved tab isolation, app alarm and slot policy|BrowserTests, WindowPolicyTests|NOT RUN|
+|F|Control visibility, restoration and menu selection|WorkflowTests.testCleanViewSwipeAndTap|NOT RUN|
+|F|Swipe thresholds, panel reset, lock and camera pose|PortalTests|NOT RUN|
+|F|Synthetic people and hand edges, depth transitions|LayeringTests|NOT RUN|
+|F|Physical tracking and camera interaction|TestPlan.md|NOT RUN|
+|G|iOS builds, tests and IPA|GitHub account restriction before job start|BLOCKED|
+
+## Build 7 results
+
 [Build 7 evidence](Report.md) · [Workflow 52312618597](https://github.com/wpcgsblendmand0-blip/PrePro/actions/runs/52312618597)
 
 PASS applies only to the named checks. Hardware claims require separate tests.

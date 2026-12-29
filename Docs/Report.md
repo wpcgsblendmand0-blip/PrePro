@@ -1,3 +1,27 @@
+# PrePro 1.0.0 (9) source status
+
+[App source](https://github.com/wpcgsblendmand0-blip/PrePro/tree/15cd7a8f21e26fc2ea343caf6140892c834ba936) · [Private build attempt](https://github.com/wpcgsblendmand0-blip/PrePro/actions/runs/52542338056) · [Build instructions](Build.md)
+
+**No build 9 IPA was produced.** GitHub rejected both requests for the [standard Apple Silicon macOS 26 runner](https://github.blog/changelog/2026-02-26-macos-26-is-now-generally-available-for-github-hosted-runners/) before assigning a machine. The reported cause was an account billing or spending restriction. No payment setting was changed. This Windows workspace has no Xcode and the private repository has no registered self-hosted runners. Build 7 is the last verified IPA. It predates these changes.
+
+## Changes awaiting iOS verification
+
+- Five live web windows share a 15-panel AR room. Changing selection mutes other compatible players. A page script handles inline sizing, frame expansion and return. The least recently selected live page makes room for a sixth.
+- **+ → Saved tabs** supports search, rename, reopening an existing window and deletion. Saved addresses have no separate count limit. Website sign-ins depend on the site and WebKit. Private windows are excluded from the app journal and backups. See [privacy](Privacy.md).
+- Swipe down on empty AR space to hide the controls. Tap or swipe up to restore. Live pages can receive the restoring tap. Touch rotation remains available. Hand and body masks are smoothed. Vector gesture controls have been removed.
+- **Place in front** requests the same camera-relative location every time and resets size, zoom state and rotation. Brief tracking loss holds the last pose. Sub-three-point changes are damped.
+- A future reminder requests an AlarmKit alarm with the default sound. The reminder screen compares scheduled IDs and times to the saved records.
+
+## Local checks
+
+The syntax checker parsed 36 Swift files with no parser findings and checked the target count and portrait configuration. A reference calculation checked the normalized 5 by 5 filter for symmetry and monotonic transitions at 360 edge angles. This does not execute the Accelerate code.
+
+On Windows, `python Tools/test_media.py --4k` injected the app's page script into five headless Chrome pages. Each played a generated 3840 × 2160, 24 fps H.264 video with an audio track inside a 560 × 340 viewport. Across six selection changes, all five advanced 2.24–2.27 seconds and their frame counters increased by 54–55 in the final run. Exactly one player's mute flag was off after each switch. Fit and exit, inline video and an embedded frame passed. Audio output was disabled. The desktop test did not measure iPhone decoding, dropped frames, speaker output, YouTube or WebKit compatibility.
+
+The new Swift unit tests and simulator workflows require Xcode. Test camera tracking, hand edges, real sign-ins, simultaneous sound, video controls and alarms on a signed iPhone. See the [physical checks](TestPlan.md) and [acceptance log](Matrix.md). Prior test results below apply only to build 7.
+
+---
+
 # PrePro build 7 verification
 
 [Private source at the tested commit](https://github.com/wpcgsblendmand0-blip/PrePro/tree/ea6e34deae8f83bed7ea28bc4efd31e3a42a0111) · [Xcode build and test logs](https://github.com/wpcgsblendmand0-blip/PrePro/actions/runs/52312618597) · [Signing guide](Build.md)

@@ -1,6 +1,10 @@
 # Building and installing PrePro
 
-Use a Mac with a compatible Xcode 26 installation and iOS 26 simulator runtime. The deployment floor is iOS 26.0. The Windows workspace contains the sources and project generator inputs. Check [Apple’s Xcode system requirements](https://developer.apple.com/support/xcode/) before selecting a Mac. The build workflow runs only on manual dispatch. Check the private repository's Actions budget before dispatching additional runs.
+Use a Mac with a compatible Xcode 26 installation and iOS 26 simulator runtime. The deployment floor is iOS 26.0. The Windows workspace contains the sources and project generator inputs. Check [Apple’s Xcode system requirements](https://developer.apple.com/support/xcode/) before selecting a Mac. The private workflow runs only on manual dispatch and requests GitHub’s [standard macOS 26 Apple Silicon runner](https://github.blog/changelog/2026-02-26-macos-26-is-now-generally-available-for-github-hosted-runners/). Check the private repository's Actions budget before dispatching additional runs.
+
+## Private GitHub build
+
+When the account has included runner minutes available, use **Actions → iOS verification → Run workflow**, choose **prepro/vector-room** and leave **Run domain tests only** unchecked. The workflow packages the iPhone app and extension, runs simulator tests and uploads a private artifact. Verify the run completed successfully before using its output. A GitHub account block prevents a job from starting regardless of the selected Mac image.
 
 ## Reproduce
 
