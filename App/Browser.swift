@@ -3,14 +3,6 @@ import WebKit
 import SafariServices
 import Network
 
-@MainActor enum PagePreviews {
-    static let cache: NSCache<NSUUID,UIImage> = {
-        let previews = NSCache<NSUUID,UIImage>()
-        previews.countLimit = 15
-        previews.totalCostLimit = 6 * 1024 * 1024
-        return previews
-    }()
-}
 @MainActor final class WebSession: NSObject, ObservableObject, WKNavigationDelegate {
     let view: WKWebView
     @Published var address = ""
@@ -22,7 +14,9 @@ import Network
     let network = NWPathMonitor()
     private(set) var panelID: UUID?
     private weak var store: Store?
-    var muted = true
+    private(set) var selected = false
+    var muted = false
+    let spatial: Bool
     private var started = false
     func start(_ address:String, panel:UUID?, store:Store) {
         guard !started else { return }
@@ -30,43 +24,50 @@ import Network
         self.store = store
         panelID = panel
         muted = store.db.workspace.panels.first(where:{ $0.id == panel })?.muted ?? store.prefs.mute
+        selected = panel == nil
         self.address = address.isEmpty ? Self.startPage : address
         go()
     }
     func retire() {
-        snapshot()
         store = nil
+        network.cancel()
+        view.navigationDelegate = nil
         view.stopLoading()
         view.pauseAllMediaPlayback()
         view.endEditing(true)
+        view.removeFromSuperview()
     }
-    func snapshot(report:Bool = false) {
-        guard let id = panelID, let url = view.url, !view.bounds.isEmpty, view.window != nil else { return }
-        let options = WKSnapshotConfiguration()
-        options.snapshotWidth = 360
-        view.takeSnapshot(with:options) { [weak self, weak store = self.store] image,_ in
-            guard let store, !store.locked, UIApplication.shared.applicationState == .active,
-                  store.db.workspace.panels.contains(where:{ $0.id == id && $0.url == url.absoluteString }) else { return }
-            if let image {
-                PagePreviews.cache.setObject(image,forKey:id as NSUUID,cost:Int(image.size.width * image.size.height * image.scale * image.scale * 4))
-                if report { self?.message = "Preview held in memory. Protected media may be blank." }
-            } else if report { self?.message = "Preview unavailable. Open the live page to browse." }
-        }
+    func select(_ value:Bool) {
+        guard selected != value else { return }
+        selected = value
+        applyMute()
     }
     func applyMute() {
-        let js = "Array.from(document.querySelectorAll('video,audio')).map(m=>m.muted=" + (muted ? "true" : "false") + ").length"
-        view.evaluateJavaScript(js) { [weak self] output,error in
-            if let self, !self.muted && (error != nil || (output as? Int) == 0) {
-                self.message = "No accessible player. Use site controls or Safari."
-            }
+        let quiet = muted || !selected
+        let js = spatial
+            ? "window.preproWindow?.select(\(quiet));void 0"
+            : "document.querySelectorAll('video,audio').forEach(m=>m.muted=\(quiet))"
+        view.evaluateJavaScript(js,completionHandler:nil)
+    }
+    func fitPlayer() {
+        view.evaluateJavaScript("window.preproWindow?.fitPlayer();") { [weak self] value,error in
+            if error != nil || (value as? Bool) == false { self?.message = "No compatible player on this page." }
         }
     }
-    override init() {
+    override convenience init() { self.init(profile:WKWebsiteDataStore.nonPersistent(),spatial:false) }
+    init(profile:WKWebsiteDataStore,spatial:Bool) {
+        self.spatial = spatial
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore = profile
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = .all
         config.allowsPictureInPictureMediaPlayback = false
+        if spatial {
+            config.preferences.isElementFullscreenEnabled = false
+            config.allowsAirPlayForMediaPlayback = false
+            config.userContentController.addUserScript(WKUserScript(source:WindowMedia.source(quiet:true),
+                injectionTime:.atDocumentStart,forMainFrameOnly:false))
+        }
         view = WKWebView(frame:.zero,configuration:config)
         super.init()
         view.navigationDelegate = self
@@ -100,20 +101,27 @@ import Network
         decisionHandler(.allow)
     }
     func webView(_ webView: WKWebView,didStartProvisionalNavigation navigation: WKNavigation!) { loading = true; message = "" }
+    func webView(_ webView: WKWebView,didCommit navigation: WKNavigation!) {
+        if spatial { applyMute() }
+    }
     func webView(_ webView: WKWebView,didFinish navigation: WKNavigation!) {
         loading = false; canBack = view.canGoBack; canForward = view.canGoForward
+        if spatial || muted { applyMute() }
         guard let url = view.url, safeURL(url.absoluteString) != nil, let store, !store.locked else { return }
         address = url.absoluteString
-        if muted { applyMute() }
-        if let panelID { PagePreviews.cache.removeObject(forKey:panelID as NSUUID) }
-        store.change { db in
-            if let panelID {
-                guard let i = db.workspace.panels.firstIndex(where:{ $0.id == panelID }) else { return }
-                db.workspace.panels[i].url = url.absoluteString
+        // Store the current address in the in-memory panel. The durable
+        // projection keeps only panels explicitly saved on this device.
+        if let panelID, let i = store.db.workspace.panels.firstIndex(where:{ $0.id == panelID }) {
+            if store.db.workspace.panels[i].savedProfile == nil {
+                store.db.workspace.panels[i].url = address
+            } else {
+                store.change { db in
+                    if let index = db.workspace.panels.firstIndex(where:{ $0.id == panelID }) {
+                        db.workspace.panels[index].url = self.address
+                    }
+                }
             }
-            if db.settings.history { db.visits = Array(([url.absoluteString] + db.visits).prefix(100)) }
         }
-        snapshot()
     }
     func webView(_ webView: WKWebView,didFail navigation: WKNavigation!,withError error: Error) { fail(error) }
     func webView(_ webView: WKWebView,didFailProvisionalNavigation navigation: WKNavigation!,withError error: Error) { fail(error) }
@@ -211,11 +219,9 @@ struct Browser: View {
                     Button("Edit current address") {
                         if let url = session.view.url { query = url.absoluteString; typing = true }
                     }.disabled(session.view.url == nil)
-                    Button("Pause all") { session.view.pauseAllMediaPlayback() }
+                    Button("Pause this page") { session.view.pauseAllMediaPlayback() }
                     if panel != nil {
-                        Button("Use visible page as panel preview") {
-                            session.snapshot(report:true)
-                        }.disabled(session.view.url == nil)
+                        Button("Fit or restore player") { session.fitPlayer() }
                     }
                     Button(muted ? "Unmute page" : "Mute page") { muted.toggle(); muteMedia() }
                     Text("Use the player and iPhone volume controls. Some players require Safari.")
@@ -237,7 +243,6 @@ struct Browser: View {
         .onChange(of:phase) { _,v in if v != .active { session.view.pauseAllMediaPlayback() } }
         .onDisappear {
             if panel == nil { session.view.pauseAllMediaPlayback() }
-            else { session.snapshot() }
         }
         .sheet(isPresented:$safari) { if let url = session.view.url { Safari(url:url) } }
         .sheet(item:$bookmark) { Editor(r:$0) }

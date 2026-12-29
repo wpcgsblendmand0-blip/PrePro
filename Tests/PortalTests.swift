@@ -13,12 +13,11 @@ final class PortalTests:XCTestCase {
     func testExplicitFrontPlacementIgnoresOccupiedGrid() throws {
         var camera = simd_float4x4(simd_quatf(angle:1.2,axis:[0,1,0]))
         camera.columns.3 = [4,1.5,-5,1]
-        let occupied = camera * SIMD4<Float>(0,0,-1,1)
-        let t = RoomRecovery.frontPose(camera:camera,nearby:[occupied])
+        let t = RoomRecovery.frontPose(camera:camera)
         let local = camera.inverse * t
         XCTAssertEqual(local.columns.3.x,0,accuracy:0.0001)
         XCTAssertEqual(local.columns.3.y,0,accuracy:0.0001)
-        XCTAssertEqual(local.columns.3.z,-0.94,accuracy:0.0001)
+        XCTAssertEqual(local.columns.3.z,-1.04,accuracy:0.0001)
         XCTAssertEqual(local.columns.0.x,1,accuracy:0.0001)
         XCTAssertEqual(local.columns.1.y,1,accuracy:0.0001)
     }

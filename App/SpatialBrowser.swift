@@ -3,40 +3,104 @@ import WebKit
 import RealityKit
 import ARKit
 
-extension Panel {
-    var browser: Bool { type == .web || type == .search }
-}
-
 @MainActor final class PanelBrowser: ObservableObject {
     @Published private(set) var current: WebSession?
     @Published private(set) var pages = [UUID:WebSession]()
-    private var recent = [UUID]()
+    private var policy = WindowPolicy()
+    private var temporary = [UUID:WKWebsiteDataStore]()
+    private var saving = Set<UUID>()
+
     func select(_ panel:Panel?, in store:Store) {
-        let target = panel.flatMap { $0.browser && !$0.hidden ? $0 : nil }
-        if current?.panelID != target?.id {
-            current?.snapshot()
-            current?.view.pauseAllMediaPlayback()
+        guard !store.locked else { suspend(); return }
+        let panels = store.db.workspace.panels
+        let target = panels.first { $0.id == panel?.id && $0.browser && !$0.hidden }
+        policy.update(panels:panels,selected:target?.id)
+        for (id,session) in pages where id != target?.id { session.select(false) }
+        for id in Array(pages.keys) where !policy.live.contains(id) {
+            pages.removeValue(forKey:id)?.retire()
         }
-        let visible = store.db.workspace.panels.filter { $0.browser && !$0.hidden }
-        if let target {
-            recent.removeAll { $0 == target.id }
-            recent.insert(target.id,at:0)
-        }
-        recent.removeAll { id in !visible.contains(where:{ $0.id == id }) }
-        for p in visible where !recent.contains(p.id) { recent.append(p.id) }
-        recent = Array(recent.prefix(3))
-        for id in Array(pages.keys) where !recent.contains(id) { pages.removeValue(forKey:id)?.retire() }
-        guard !store.locked else { return }
-        for p in visible where recent.contains(p.id) && pages[p.id] == nil {
-            let page = WebSession()
+        for p in panels where policy.live.contains(p.id) && pages[p.id] == nil {
+            let profile:WKWebsiteDataStore
+            if let id = p.savedProfile { profile = WKWebsiteDataStore(forIdentifier:id) }
+            else {
+                profile = temporary[p.id] ?? .nonPersistent()
+                temporary[p.id] = profile
+            }
+            let page = WebSession(profile:profile,spatial:true)
             page.start(p.url,panel:p.id,store:store)
             pages[p.id] = page
         }
         current = target.flatMap { pages[$0.id] }
+        current?.select(true)
     }
     func suspend() { for page in pages.values { page.view.pauseAllMediaPlayback() } }
-}
 
+    // Closing a private tab retires the view immediately, even if the AR scene
+    // is inactive. Demoting it from the five live views keeps its memory store.
+    func reconcile(previous:Workspace,workspace:Workspace) {
+        for p in previous.panels where p.browser {
+            let replacement = workspace.panels.first { $0.id == p.id && $0.browser }
+            guard replacement == nil || replacement?.savedProfile != p.savedProfile else { continue }
+            if current?.panelID == p.id { current = nil }
+            pages.removeValue(forKey:p.id)?.retire()
+            if let store = temporary.removeValue(forKey:p.id) { Self.clear(store) }
+        }
+        if previous.savedTabs != workspace.savedTabs {
+            let keep = Set(workspace.saved.map(\.id))
+            for tab in previous.saved where !keep.contains(tab.id) { Self.purge(tab.id) }
+        }
+    }
+    private static func clear(_ store:WKWebsiteDataStore) {
+        store.removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),modifiedSince:.distantPast,completionHandler:{})
+    }
+    private static func purge(_ id:UUID,attempt:Int = 0) {
+        if attempt == 0 { clear(WKWebsiteDataStore(forIdentifier:id)) }
+        // WebKit can retain the outgoing view briefly during sheet dismissal.
+        DispatchQueue.main.asyncAfter(deadline:.now() + (attempt == 0 ? 0.4 : 2)) {
+            WKWebsiteDataStore.remove(forIdentifier:id) { error in
+                if error != nil && attempt < 3 { Self.purge(id,attempt:attempt+1) }
+            }
+        }
+    }
+    func removeOrphanedProfiles(store:Store) {
+        WKWebsiteDataStore.fetchAllDataStoreIdentifiers { [weak store] ids in
+            guard let store else { return }
+            let saved = Set(store.db.workspace.saved.map(\.id))
+            for id in ids where !saved.contains(id) { Self.purge(id) }
+        }
+    }
+    func save(_ panel:Panel,in store:Store) async {
+        guard panel.browser, panel.savedProfile == nil, saving.insert(panel.id).inserted else { return }
+        defer { saving.remove(panel.id) }
+        let profile = UUID()
+        let target = WKWebsiteDataStore(forIdentifier:profile)
+        // Explicit opt-in only. Keep the same site's cookies in WebKit, without
+        // logging, exporting or extending their lifetime.
+        if let memory = temporary[panel.id], let url = safeURL(panel.url), let host = url.host?.lowercased() {
+            for cookie in await memory.httpCookieStore.allCookies() {
+                let domain = cookie.domain.trimmingCharacters(in:CharacterSet(charactersIn:".")).lowercased()
+                guard !domain.isEmpty, host == domain || host.hasSuffix("." + domain) else { continue }
+                await target.httpCookieStore.setCookie(cookie)
+            }
+        }
+        guard !store.locked, !Task.isCancelled,
+              let p = store.db.workspace.panels.first(where:{ $0.id == panel.id }),
+              p.savedProfile == nil, p.url == panel.url,
+              store.change({ db in
+                  guard let i = db.workspace.panels.firstIndex(where:{ $0.id == p.id }) else { return }
+                  db.workspace.panels[i].savedProfile = profile
+                  let title = self.pages[panel.id]?.view.title ?? ""
+                  db.workspace.savedTabs = db.workspace.saved + [SavedTab(id:profile,url:panel.url,title:title)]
+              }) else {
+            Self.purge(profile)
+            if !store.locked { store.error = "Tab changed. Wait for the page to finish loading and save again." }
+            return
+        }
+        if store.page == .ar {
+            select(store.db.workspace.panels.first(where:{ $0.id == store.db.workspace.selection }),in:store)
+        }
+    }
+}
 struct PlaneSearch: View {
     @ObservedObject var session:WebSession
     @Binding var browse: Bool
@@ -89,7 +153,6 @@ struct PlaneSearch: View {
 @MainActor final class GlassWindow: UIView {
     let glass = UIVisualEffectView(effect:UIGlassEffect(style:.regular))
     let web = BrowserHost()
-    let preview = UIImageView()
     let title = UILabel()
     let rows = (0..<4).map { _ in UILabel() }
     let matte = CALayer()
@@ -114,10 +177,6 @@ struct PlaneSearch: View {
         addSubview(glass)
         web.frame = bounds.insetBy(dx:3,dy:3)
         web.clipsToBounds = true; web.layer.cornerRadius = 16
-        preview.frame = web.frame
-        preview.contentMode = .scaleAspectFill
-        preview.clipsToBounds = true
-        preview.layer.cornerRadius = 16
         title.frame = CGRect(x:25,y:19,width:510,height:49)
         title.font = .systemFont(ofSize:31,weight:.bold)
         title.textColor = .label
@@ -127,7 +186,6 @@ struct PlaneSearch: View {
             glass.contentView.addSubview(row)
         }
         glass.contentView.addSubview(title)
-        glass.contentView.addSubview(preview)
         glass.contentView.addSubview(web)
         matte.frame = bounds
         matte.magnificationFilter = .linear
@@ -146,9 +204,7 @@ struct PlaneSearch: View {
             if page.view.superview !== web { web.detach(); web.mount(page.view) }
         } else { web.detach() }
         web.isHidden = !visible
-        isUserInteractionEnabled = active && visible && state.browse && !state.clean
-        preview.image = p.browser && !visible ? PagePreviews.cache.object(forKey:p.id as NSUUID) : nil
-        preview.isHidden = preview.image == nil
+        isUserInteractionEnabled = visible && (state.clean || (active && state.browse))
         title.isHidden = p.browser
         title.text = p.type.rawValue
         let items = state.store.db.panelData(p)
@@ -160,11 +216,11 @@ struct PlaneSearch: View {
                 let label = r.kind.timer ? clockText(r.left(.now)) : progress ?? r.status.rawValue
                 row.text = label+"   ·   "+r.title
             } else if i == 0 && !p.browser { row.text = "Open Focus to view or add work" }
-            else if i == 1 && p.browser && !visible && preview.image == nil { row.text = "Tap to load this page" }
+            else if i == 1 && p.browser && !visible { row.text = "Tap to activate this tab" }
         }
     }
 
-    func position(model:Entity, view:ARView, camera:simd_float4x4, eye:SIMD3<Float>) {
+    func position(model:Entity, view:ARView, frame:ARFrame, camera:simd_float4x4, eye:SIMD3<Float>) {
         let world = model.transformMatrix(relativeTo:nil)
         let localEye = world.inverse * SIMD4<Float>(eye,1)
         // Reverse the horizontal axis when walking behind the plane so the
@@ -173,7 +229,12 @@ struct PlaneSearch: View {
         func corner(_ x:Float,_ y:Float) -> PlaneProjection.Corner? {
             let p = world * SIMD4<Float>(x*side,y,0,1)
             let depth = -(camera * p).z
-            guard depth > 0.04, let point = view.project(SIMD3<Float>(p.x,p.y,p.z)) else { return nil }
+            guard depth > 0.04 else { return nil }
+            var point = frame.camera.projectPoint(SIMD3<Float>(p.x,p.y,p.z),orientation:.portrait,viewportSize:view.bounds.size)
+            if !isHidden, let mapping {
+                let local = CGPoint(x:x < 0 ? 0 : bounds.width,y:y > 0 ? 0 : bounds.height)
+                point = PlaneProjection.stabilize(point,previous:mapping.project(local))
+            }
             return .init(point:point,depth:CGFloat(depth))
         }
         guard let tl = corner(-0.28,0.17), let tr = corner(0.28,0.17), let bl = corner(-0.28,-0.17),
@@ -207,17 +268,12 @@ struct PlaneSearch: View {
     private var windows = [UUID:GlassWindow]()
     private var order = [UUID]()
     private let tracker = HandTracker()
-    private let pointer = UIView(frame:CGRect(x:0,y:0,width:23,height:23))
     private var lastMask = -1.0
     private var lastFrame = -1.0
     private var lastGood = -1.0
 
     func install(in view:ARView,room:RoomView.Coordinator) {
         self.room = room
-        pointer.layer.cornerRadius = 11.5; pointer.layer.borderColor = UIColor.white.cgColor
-        pointer.layer.borderWidth = 2; pointer.backgroundColor = .systemCyan
-        pointer.isUserInteractionEnabled = false; pointer.isHidden = true
-        view.addSubview(pointer)
         let link = CADisplayLink(target:self,selector:#selector(project))
         let fps:Float = room.owner.store.prefs.quality == 0 ? 30 : 60
         link.preferredFrameRateRange = CAFrameRateRange(minimum:24,maximum:fps,preferred:fps)
@@ -234,22 +290,21 @@ struct PlaneSearch: View {
             if windows[p.id] == nil {
                 let content = GlassWindow()
                 windows[p.id] = content
-                view.insertSubview(content,belowSubview:pointer)
+                view.addSubview(content)
                 order.removeAll()
             }
             windows[p.id]?.configure(p,room:room)
         }
-        if room.owner.clean { pointer.isHidden = true }
-        if room.owner.paused { pointer.isHidden = true; tracker.stop() }
+        if room.owner.paused { tracker.stop() }
     }
     func stop() {
         tracker.stop()
         frames?.invalidate(); frames = nil
         for window in windows.values { window.web.detach(); window.removeFromSuperview() }
-        windows.removeAll(); pointer.removeFromSuperview()
+        windows.removeAll()
     }
     func hit(at point:CGPoint) -> UUID? {
-        // A shared inverse projection keeps tap, pinch and hand hit tests in
+        // A shared inverse projection keeps tap, pinch and drag hit tests in
         // agreement, including when viewing the back of a rotated window.
         for id in order.reversed() {
             guard let w = windows[id], !w.isHidden, let local = w.mapping?.unproject(point) else { continue }
@@ -265,29 +320,28 @@ struct PlaneSearch: View {
               !view.bounds.isEmpty, frame.timestamp != lastFrame else { return }
         lastFrame = frame.timestamp
         if !room.adequate {
-            if lastFrame-lastGood > 0.5 { windows.values.forEach { $0.isHidden = true }; pointer.isHidden = true }
+            if lastFrame-lastGood > 1.2 { windows.values.forEach { $0.isHidden = true } }
             return
         }
         lastGood = lastFrame
         let prefs = room.owner.store.prefs
-        if !room.owner.paused && (prefs.vectorGestures == true || prefs.usesLayering) {
-            tracker.update(frame:frame,size:view.bounds.size) { [weak room] sample in
-                if let room, room.owner.store.prefs.vectorGestures == true { room.handle(sample) }
-            }
+        if !room.owner.paused && prefs.usesLayering {
+            tracker.update(frame:frame,size:view.bounds.size)
         }
-        let pose = view.cameraTransform
-        let camera = pose.matrix.inverse
+        // Derive visibility, screen coordinates and depth from the same frame.
+        let pose = frame.camera.transform
+        let camera = frame.camera.viewMatrix(for:.portrait)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (id,window) in windows {
             guard let entity = room.anchored[id]?.children.first else { continue }
-            window.position(model:entity,view:view,camera:camera,eye:pose.translation)
+            window.position(model:entity,view:view,frame:frame,camera:camera,eye:SIMD3<Float>(pose.columns.3.x,pose.columns.3.y,pose.columns.3.z))
         }
         let sorted = windows.keys.sorted {
             let da = ((windows[$0]?.distance ?? 0)*100).rounded()
             let db = ((windows[$1]?.distance ?? 0)*100).rounded()
             if da == db {
-                // Put the selected window on top at the minimum placement distance.
+                // Put the selected window on top when two panels have equal depth.
                 if $0 == room.owner.selected { return false }
                 if $1 == room.owner.selected { return true }
                 return $0.uuidString < $1.uuidString
@@ -296,7 +350,7 @@ struct PlaneSearch: View {
         }
         if sorted != order {
             order = sorted
-            for id in sorted { if let w = windows[id] { view.insertSubview(w,belowSubview:pointer) } }
+            for id in sorted { if let w = windows[id] { view.bringSubviewToFront(w) } }
         }
         if lastFrame-lastMask >= (windows.count > 5 ? 0.09 : 0.045) {
             lastMask = lastFrame
@@ -306,11 +360,6 @@ struct PlaneSearch: View {
                 window.apply(people,fine:fine && id == room.owner.selected)
             }
         }
-        if let point = room.pointer, prefs.vectorGestures == true && !room.owner.paused && !room.owner.clean {
-            pointer.isHidden = false
-            pointer.center = point
-            pointer.backgroundColor = room.vector.held == nil ? .systemCyan : .systemGreen
-        } else { pointer.isHidden = true }
         CATransaction.commit()
     }
 }

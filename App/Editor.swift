@@ -216,8 +216,11 @@ struct Editor: View {
             }
             OptionalDate("Reminder",$r.reminder)
             if r.reminder != nil {
-                Toggle("Request a system alarm",isOn:$r.alarm)
-                Text("Enable the reminder category in Settings for notifications. System alarms require separate authorization.").font(.caption)
+                Label("System alarm · Default sound",systemImage:"alarm.fill").foregroundStyle(.tint)
+                Text("Saving a future reminder schedules an iPhone alarm. Allow alarm access when prompted. Turn off Reminder to cancel it.").font(.subheadline)
+                if let date = r.reminder, date <= .now {
+                    Text("Choose a future time for the alarm to ring.").foregroundStyle(.orange)
+                }
             }
             if r.kind == .render {
                 Stepper("Follow up every \(r.followUp) min · 0 off",value:$r.followUp,in:0...1440,step:15)
@@ -241,7 +244,6 @@ struct Editor: View {
         var value = r
         if r.kind == .link { value.url = r.url.trimmingCharacters(in:.whitespacesAndNewlines) }
         if value.kind.timer && existing == nil { value.status = startNow ? .running : .pending }
-        if value.reminder == nil { value.alarm = false }
         if value.due != existing?.due && future { value.rule.anchor = value.due; value.rule.index = 0; value.rule.series = UUID() }
         let previous = existing
         if store.change({ db in

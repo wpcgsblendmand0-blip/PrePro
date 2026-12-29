@@ -105,7 +105,7 @@ struct Record: Identifiable, Equatable, Codable {
     var status: Status = .pending
     var created = Date(), updated = Date()
     var start: Date?, due: Date?, end: Date?, closedAt: Date?, deleted: Date?, deletedBy: UUID?
-    var reminder: Date?, followUp = 0, alarm = false
+    var reminder: Date?, followUp = 0
     var pinned = false, favorite = false, required = true
     var rule = RecurrenceRule()
     var render = RenderPlan()
@@ -136,7 +136,7 @@ struct Record: Identifiable, Equatable, Codable {
         var r = self
         r.id = UUID(); r.created = date; r.updated = date; r.deleted = nil; r.deletedBy = nil; r.closedAt = nil
         r.status = kind == .project ? .planned : .pending; r.watch = Stopwatch(); r.rule.series = UUID()
-        r.rule.index = 0; r.rule.anchor = nil; r.reminder = nil; r.alarm = false
+        r.rule.index = 0; r.rule.anchor = nil; r.reminder = nil
         return r
     }
 }
@@ -163,15 +163,46 @@ struct Panel: Codable, Identifiable, Equatable {
     var scale: Float = 1, angle: Float = 0
     var normalScale: Float?
     var centerOnPlacement: Bool?
-    var locked = false, hidden = false, muted = true
+    var savedProfile: UUID?
+    var locked = false, hidden = false, muted = false
+    var browser: Bool { type == .web || type == .search }
+}
+struct SavedTab: Codable, Equatable, Identifiable {
+    let id: UUID
+    var url: String
+    var title: String
+    var label: String { title.isEmpty ? URL(string:url)?.host ?? "Saved tab" : title }
 }
 struct Workspace: Codable, Equatable {
     var id = UUID()
     var panels = [Panel]()
     var selection: UUID?
+    var savedTabs: [SavedTab]?
+    var saved: [SavedTab] { savedTabs ?? [] }
     mutating func add(_ panel: Panel, limit: Int = 15) throws {
         guard panels.count < min(limit,15), !panels.contains(where: { $0.id == panel.id }) else { throw Issue("Panel limit reached or duplicate panel.") }
+        if let id = panel.savedProfile, !saved.contains(where:{ $0.id == id }) {
+            savedTabs = saved + [SavedTab(id:id,url:panel.url,title:"")]
+        }
         panels.append(panel)
+    }
+    mutating func openSaved(_ id:UUID,limit:Int) throws {
+        guard let tab = saved.first(where:{ $0.id == id }) else { throw Issue("Saved tab no longer exists.") }
+        if let i = panels.firstIndex(where:{ $0.savedProfile == id }) {
+            panels[i].hidden = false
+            selection = panels[i].id
+            return
+        }
+        var panel = Panel(type:.web)
+        panel.savedProfile = id
+        panel.url = tab.url
+        try add(panel,limit:limit)
+        selection = panel.id
+    }
+    mutating func deleteSaved(_ id:UUID) {
+        savedTabs?.removeAll { $0.id == id }
+        if panels.contains(where:{ $0.savedProfile == id && $0.id == selection }) { selection = nil }
+        panels.removeAll { $0.savedProfile == id }
     }
 }
 enum Card: String, CaseIterable, Codable {
@@ -195,10 +226,9 @@ struct Preferences: Codable, Equatable {
     var fontStyle: Int?
     var showLive: Bool?
     var cameraPreference: Int?
-    var vectorGestures: Bool?
     var peopleLayering: Bool?
     var rememberRoom: Bool?
-    var usesLayering: Bool { peopleLayering ?? (vectorGestures ?? false) }
+    var usesLayering: Bool { peopleLayering ?? true }
     var theme = 0, years = 5, wpm = 145, workStart = 9, workEnd = 18, panelLimit = 15
     var fps = 24.0, seconds = 15.0, buffer = 0.0
     var cards = Card.initial
@@ -206,7 +236,7 @@ struct Preferences: Codable, Equatable {
     var notices = [String:NoticeRule]()
     var privateWidgets = true, privateNotices = true, spoken = false, intelligence = false
     var language = "en-US", quality = 1, timeout = 5, recurrence = 1
-    var bold = false, reduceMotion = false, mute = true, history = true, spotlight = false
+    var bold = false, reduceMotion = false, mute = false, spotlight = false
     func rule(_ n: Notice) -> NoticeRule { notices[n.rawValue] ?? NoticeRule(hour: n == .evening ? 18 : 9) }
 }
 func clockText(_ interval: Double) -> String {

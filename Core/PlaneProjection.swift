@@ -3,6 +3,15 @@ import Foundation
 // Map points in a flat browser to the camera image. Each anchor corner has
 // an independent camera-space depth, so the far edge shrinks in perspective.
 struct PlaneProjection {
+    // Smooth tiny projection noise only. Large movements stay in sync with
+    // the camera, and the actual world transform is never filtered.
+    static func stabilize(_ point:CGPoint,previous:CGPoint) -> CGPoint {
+        let dx = point.x-previous.x, dy = point.y-previous.y
+        let delta = hypot(dx,dy)
+        guard delta.isFinite, delta < 3 else { return point }
+        let amount = 0.28 + 0.72 * delta / 3
+        return CGPoint(x:previous.x+dx*amount,y:previous.y+dy*amount)
+    }
     struct Corner {
         var point: CGPoint
         var depth: CGFloat

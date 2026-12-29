@@ -79,6 +79,7 @@ enum Page: String, CaseIterable, Hashable {
 
 @MainActor @Observable final class Store {
     static let shared = Store()
+    @ObservationIgnored let windows = PanelBrowser()
     var db = Library()
     var page = Page.home
     var voiceRequest: String?
@@ -111,7 +112,16 @@ enum Page: String, CaseIterable, Hashable {
             let c = container.mainContext
             c.autosaveEnabled = false
             journal = try c.fetch(FetchDescriptor<DataV1.Journal>()).first
-            if let journal { db = try Library.decode(journal.data) }
+            if let journal {
+                let old = try Library.decode(journal.data)
+                db = old.durable
+                // Remove prior versions' stored browsing log and unsaved URLs.
+                if old != db || journal.data.range(of:Data("\"visits\"".utf8)) != nil {
+                    journal.data = try JSONEncoder().encode(db.durable)
+                    try c.save()
+                }
+            }
+            windows.removeOrphanedProfiles(store:self)
             self.container = container
             context = c
             loadError = nil; locked = protected
@@ -125,13 +135,16 @@ enum Page: String, CaseIterable, Hashable {
             try body(&copy)
             if copy == db { return true }
             try copy.validate()
-            let bytes = try JSONEncoder().encode(copy)
+            let bytes = try JSONEncoder().encode(copy.durable)
             guard bytes.count <= 64*1024*1024 else { throw Issue("Library limit reached. Back up and remove unused history.") }
             let row = journal ?? DataV1.Journal(data:bytes)
             if journal == nil { context.insert(row) }
             row.data = bytes
             try context.save()
-            journal = row; db = copy; lastTouch = .now; publish()
+            let prior = db.workspace
+            journal = row; db = copy; lastTouch = .now
+            windows.reconcile(previous:prior,workspace:copy.workspace)
+            publish()
             return true
         } catch { context?.rollback(); self.error = error.localizedDescription; return false }
     }
@@ -191,7 +204,7 @@ enum Page: String, CaseIterable, Hashable {
     }
     func unlock() { lastTouch = .now; locked = false; reconcile() }
     func lock() {
-        PagePreviews.cache.removeAllObjects()
+        windows.suspend()
         if protected { editing = nil; opened = nil; locked = true; publish() }
     }
 }

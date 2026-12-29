@@ -10,7 +10,7 @@ enum Backup {
     }
     static let header = "prepro-aes-gcm-v1"
     static func export(_ library: Library,passphrase: String?) async throws -> Data {
-        let payload = try JSONEncoder().encode(library)
+        let payload = try JSONEncoder().encode(library.durable)
         guard let passphrase else { return payload }
         guard passphrase.count >= 12 else { throw Issue("Use at least 12 characters for backup protection.") }
         var random = [UInt8](repeating:0,count:32)

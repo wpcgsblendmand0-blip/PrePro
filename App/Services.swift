@@ -65,7 +65,15 @@ extension Store {
     static func sync(_ db: Library, privateMode: Bool, active: Bool) async throws {
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
-        let plans = db.reminders(at:.now)
+        var ringing = Set<UUID>()
+        var alarmError: Error?
+        do { ringing = try await alarms(db,active:active) }
+        catch { alarmError = error }
+        try Task.checkCancellation()
+        let plans = db.reminders(at:.now).filter { plan in
+            guard let id = plan.item, ringing.contains(id), let date = db.get(id)?.reminder else { return true }
+            return abs(date.timeIntervalSince(plan.time)) >= 1
+        }
         let valid = Set(plans.map(\.key))
         let pending = await center.pendingNotificationRequests()
         try Task.checkCancellation()
@@ -96,31 +104,37 @@ extension Store {
         try Task.checkCancellation()
         await index(db,privateMode:privateMode)
         try Task.checkCancellation()
-        try await alarms(db,privateMode:privateMode)
+        if let alarmError { throw alarmError }
         if let liveError { throw liveError }
     }
-    static func alarms(_ db: Library,privateMode: Bool) async throws {
+    static func alarms(_ db: Library,active: Bool) async throws -> Set<UUID> {
         let manager = AlarmManager.shared
-        let wanted = db.active.filter { $0.alarm && !$0.status.closed && ($0.reminder ?? .distantPast) > .now }
-        if !wanted.isEmpty && manager.authorizationState == .notDetermined { _ = try await manager.requestAuthorization() }
+        let wanted = db.alarmRecords(at:.now)
+        if active && !wanted.isEmpty && manager.authorizationState == .notDetermined { _ = try await manager.requestAuthorization() }
+        try Task.checkCancellation()
         guard manager.authorizationState == .authorized else {
             if !wanted.isEmpty { throw Issue("Alarm access unavailable. Enable Alarms in iPhone Settings.") }
-            return
+            return []
         }
         let installed = try manager.alarms
         for alarm in installed where !wanted.contains(where:{ $0.id == alarm.id }) {
+            if alarm.state == .alerting, let record = db.get(alarm.id), record.deleted == nil, !record.status.closed, record.reminder != nil { continue }
             try manager.cancel(id:alarm.id)
         }
         for r in wanted {
             try Task.checkCancellation()
             guard let date = r.reminder else { continue }
-            if installed.contains(where:{ $0.id == r.id && $0.schedule == .fixed(date) }) { continue }
+            if let current = installed.first(where:{ $0.id == r.id }) {
+                if current.schedule == .fixed(date) { continue }
+                try manager.cancel(id:r.id)
+            }
             let button = AlarmButton(text:"Stop",textColor:.white,systemImageName:"stop.fill")
             let alert = AlarmPresentation.Alert(title:"PrePro reminder",stopButton:button)
             let attrs = AlarmAttributes(presentation:AlarmPresentation(alert:alert),metadata:RingInfo(record:r.id),tintColor:.blue)
-            let config = AlarmManager.AlarmConfiguration<RingInfo>.alarm(schedule:.fixed(date),attributes:attrs)
+            let config = AlarmManager.AlarmConfiguration<RingInfo>.alarm(schedule:.fixed(date),attributes:attrs,sound:.default)
             _ = try await manager.schedule(id:r.id,configuration:config)
         }
+        return Set(wanted.map(\.id))
     }
     static func live(_ db: Library, privateMode: Bool, active: Bool) async throws {
         let rows = db.active.filter { r in
@@ -158,6 +172,7 @@ struct NotificationSettings: View {
     @State private var permission = "Checking"
     @State private var lockScreen = ""
     @State private var queued = 0
+    @State private var alarmStatus = "Checking"
     @Environment(\.scenePhase) var phase
     @Environment(\.openURL) var open
     var body: some View {
@@ -183,10 +198,22 @@ struct NotificationSettings: View {
                         catch { store.error = error.localizedDescription }
                     }
                 }
-                LabeledContent("Alarms",value:String(describing:AlarmManager.shared.authorizationState))
+                LabeledContent("Alarms",value:alarmStatus)
                 Button("Open iPhone Settings") { if let url = URL(string:UIApplication.openSettingsURLString) { open(url) } }
-                Text("Alarms are requested only for marked reminders. Up to 48 notifications are queued over the next 30 days. Open PrePro to refresh. Delivery is controlled by iOS.")
+                Text("Every future reminder requests an alarm with the default iPhone alarm sound. Edit its date and time on the record. Notification categories below control separate alerts.")
             }.glassRow()
+            Section("Upcoming reminder alarms") {
+                let upcoming = store.db.alarmRecords(at:.now)
+                if upcoming.isEmpty { Text("Choose Reminder when editing a project or task.").foregroundStyle(.secondary) }
+                ForEach(upcoming) { item in
+                    Button { store.editing = item } label: {
+                        VStack(alignment:.leading) {
+                            Text(item.title)
+                            if let date = item.reminder { Text(date.formatted()).font(.subheadline) }
+                        }
+                    }
+                }
+            }.glassRow(.orange)
             ForEach(Notice.allCases,id:\.self) { kind in
                 let rule = Binding(get:{ store.prefs.rule(kind) },set:{ new in store.change { $0.settings.notices[kind.rawValue] = new } })
                 Section {
@@ -216,6 +243,11 @@ struct NotificationSettings: View {
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         queued = await center.pendingNotificationRequests().count
+        switch AlarmManager.shared.authorizationState {
+        case .authorized: alarmStatus = "Allowed · " + String((try? AlarmManager.shared.alarms.count) ?? 0) + " scheduled"
+        case .denied: alarmStatus = "Denied · check iPhone Settings"
+        default: alarmStatus = "Not requested"
+        }
         lockScreen = settings.lockScreenSetting == .enabled ? "Enabled" : "Check iPhone Settings"
         switch settings.authorizationStatus {
         case .authorized,.provisional,.ephemeral: permission = "Allowed"

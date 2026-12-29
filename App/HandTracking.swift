@@ -4,8 +4,6 @@ import Accelerate
 import UIKit
 
 struct HandSample {
-    let cursor: CGPoint
-    let ratio: Double
     let palm: CGFloat
     let joints: [CGPoint?]
     let time: Double
@@ -27,14 +25,18 @@ struct HandSample {
             let c = CGPoint(x:1-pt.location.y,y:1-pt.location.x).applying(transform)
             return CGPoint(x:c.x*size.width,y:c.y*size.height)
         }
-        guard let thumb = points[4], let tip = points[8], let base = points[5],
-              let edge = points[17] ?? points[0] else { return nil }
+        guard let base = points[5], let edge = points[17] ?? points[0] else { return nil }
         let width = hypot(base.x-edge.x,base.y-edge.y)
         guard width > 17 else { return nil }
-        let distance = hypot(tip.x-thumb.x,tip.y-thumb.y)
-        let weight = min(0.5,max(0,0.8-distance/width))
-        let aim = CGPoint(x:tip.x+(thumb.x-tip.x)*weight,y:tip.y+(thumb.y-tip.y)*weight)
-        return Self(cursor:aim,ratio:Double(distance/width),palm:width,joints:points,time:time)
+        return Self(palm:width,joints:points,time:time)
+    }
+    func stabilized(after last:HandSample?) -> Self {
+        guard let last, time-last.time < 0.12 else { return self }
+        let filtered:[CGPoint?] = zip(joints,last.joints).map { pair in
+            guard let current = pair.0, let old = pair.1 else { return pair.0 }
+            return PlaneProjection.stabilize(current,previous:old)
+        }
+        return Self(palm:palm*0.72+last.palm*0.28,joints:filtered,time:time)
     }
 }
 
@@ -55,7 +57,7 @@ private final class VisionInput: @unchecked Sendable {
     private(set) var sample: HandSample?
     private var generation = 0
     func stop() { generation += 1; sample = nil }
-    func update(frame:ARFrame, size:CGSize, deliver:@escaping (HandSample?) -> Void) {
+    func update(frame:ARFrame, size:CGSize) {
         let time = frame.timestamp
         let hot = ProcessInfo.processInfo.thermalState.rawValue >= 2
         guard !busy, time-last >= (hot ? 0.11 : 0.048) else { return }
@@ -69,9 +71,8 @@ private final class VisionInput: @unchecked Sendable {
                 guard let self else { return }
                 self.busy = false
                 guard token == self.generation else { return }
-                if let result { self.sample = result }
+                if let result { self.sample = result.stabilized(after:self.sample) }
                 else if time - (self.sample?.time ?? 0) > 0.14 { self.sample = nil }
-                deliver(result)
             }
         }
     }

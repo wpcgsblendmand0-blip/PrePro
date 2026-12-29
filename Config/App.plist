@@ -28,7 +28,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSAlarmKitUsageDescription</key>
-	<string>Ring for events you explicitly mark as alarms.</string>
+	<string>Ring at the reminder times you choose in PrePro.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Place planning panels in your room using AR.</string>
 	<key>NSFaceIDUsageDescription</key>

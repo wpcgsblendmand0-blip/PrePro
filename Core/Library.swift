@@ -6,7 +6,6 @@ struct Library: Codable, Equatable {
     var events = [ActivityEvent]()
     var workspace = Workspace()
     var settings = Preferences()
-    var visits = [String]()
     var active: [Record] { items.filter { $0.deleted == nil } }
     func get(_ id: UUID?) -> Record? { items.first { $0.id == id } }
     func scoped(_ project: UUID?) -> [Record] { active.filter { project == nil || $0.id == project || $0.project == project } }
@@ -36,9 +35,8 @@ struct Library: Codable, Equatable {
               settings.workStart < settings.workEnd, (1...60).contains(settings.timeout),
               (1...365).contains(settings.recurrence), (0...1).contains(settings.quality),
               (1...240).contains(settings.fps), (0.25...3600).contains(settings.seconds), (0...500).contains(settings.buffer),
-              visits.count <= 100, visits.allSatisfy({ safeURL($0) != nil }),
               settings.notices.values.allSatisfy({ (0...23).contains($0.hour) && (5...1440).contains($0.snooze) && (0...1440).contains($0.repeatMinutes) }) else {
-            throw Issue("Invalid schedule, rates, history or alert settings.")
+            throw Issue("Invalid schedule, rates or alert settings.")
         }
         let lookup = Dictionary(uniqueKeysWithValues:items.map { ($0.id,$0) })
         if let id = settings.filter, lookup[id]?.kind != .project { throw Issue("Unknown dashboard filter.") }
@@ -46,7 +44,18 @@ struct Library: Codable, Equatable {
             guard lookup[event.record] != nil else { throw Issue("Orphan activity entry.") }
             if let plan = event.plan { _ = try plan.estimate() }
         }
+        let saved = workspace.saved
+        let known = Set(saved.map(\.id))
+        guard known.count == saved.count,
+              saved.allSatisfy({ safeURL($0.url) != nil && $0.id.uuidString != "00000000-0000-0000-0000-000000000000" }) else {
+            throw Issue("Invalid saved tab.")
+        }
+        let profiles = panels.compactMap(\.savedProfile)
+        guard Set(profiles).count == profiles.count else { throw Issue("Duplicate browser profile.") }
         for p in panels {
+            if let id = p.savedProfile {
+                guard p.browser, known.contains(id) else { throw Issue("Invalid browser profile.") }
+            }
             guard (p.transform.isEmpty || p.transform.count == 16), p.transform.allSatisfy({ $0.isFinite && abs($0) < 10000 }),
                   (0.35...3.0).contains(p.scale), (0.35...3.0).contains(p.normalScale ?? 1), p.angle.isFinite, p.project == nil || lookup[p.project!]?.kind == .project,
                   p.url.isEmpty || safeURL(p.url) != nil else { throw Issue("Invalid spatial panel.") }

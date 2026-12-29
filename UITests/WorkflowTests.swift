@@ -64,7 +64,7 @@ final class WorkflowTests: XCTestCase {
         XCTAssertTrue(ar.waitForExistence(timeout:15))
         ar.tap()
         let count = app.staticTexts["panelCount"].firstMatch
-        let button = app.buttons["hideControls"].firstMatch
+        XCTAssertFalse(app.buttons["hideControls"].firstMatch.exists)
         let add = app.buttons["addPanel"].firstMatch
         XCTAssertTrue(count.waitForExistence(timeout:6))
         let origin = count.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
@@ -74,15 +74,21 @@ final class WorkflowTests: XCTestCase {
         keep("Controls-hidden")
         let middle = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.6))
         middle.press(forDuration:0.08,thenDragTo:middle.withOffset(CGVector(dx:0,dy:-170)))
-        XCTAssertTrue(button.waitForExistence(timeout:5))
+        XCTAssertTrue(count.waitForExistence(timeout:5))
         XCTAssertTrue(ar.waitForExistence(timeout:5))
-        button.tap()
+        let restored = count.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        restored.press(forDuration:0.08,thenDragTo:restored.withOffset(CGVector(dx:0,dy:170)))
         XCTAssertTrue(add.waitForNonExistence(timeout:5))
         middle.tap()
         XCTAssertTrue(add.waitForExistence(timeout:5))
         XCTAssertTrue(ar.waitForExistence(timeout:5))
         add.tap()
         XCTAssertTrue(app.navigationBars["New panel"].waitForExistence(timeout:5))
+        let saved = app.buttons["savedTabs"].firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout:5))
+        saved.tap()
+        XCTAssertTrue(app.navigationBars["Saved tabs"].waitForExistence(timeout:5))
+        app.navigationBars["Saved tabs"].buttons.firstMatch.tap()
         app.buttons["projectsPanel"].firstMatch.tap()
         app.buttons["Place"].firstMatch.tap()
         let more = app.buttons["panelOptions"].firstMatch

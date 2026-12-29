@@ -29,7 +29,7 @@ struct BackupSettings: View {
         Form {
             Section("Protection") {
                 Text("Your library stays on this iPhone. Uninstalling or losing it may lose your work. PrePro provides no cloud restore.")
-                Text("Backups include text, panel settings and browsing history. Use On My iPhone. Credentials and room scans are excluded.")
+                Text("Backups include your work and saved tab addresses. Private tabs, sign-ins and room scans are excluded.")
                 Toggle("Encrypted backup",isOn:$secure)
                 if secure {
                     SecureField("Backup passphrase",text:$pass)
@@ -70,7 +70,13 @@ struct BackupSettings: View {
                         var checked = try await Backup.inspect(data,passphrase:secure ? pass : nil)
                         checked.settings.showLive = false; checked.settings.privateWidgets = true; checked.settings.privateNotices = true; checked.settings.spotlight = false
                         checked.settings.notices = [:]
-                        for i in checked.items.indices { checked.items[i].alarm = false }
+                        checked = checked.durable
+                        // A backup may restore saved addresses, never device sign-ins.
+                        checked.workspace.panels.removeAll { $0.browser }
+                        checked.workspace.savedTabs = checked.workspace.saved.map {
+                            SavedTab(id:UUID(),url:$0.url,title:$0.title)
+                        }
+                        checked.workspace.selection = nil
                         for i in checked.workspace.panels.indices { checked.workspace.panels[i].transform = [] }
                         pass = ""; repeatPass = ""; candidate = checked; preview = true
                     } catch { message = error.localizedDescription }
@@ -78,10 +84,10 @@ struct BackupSettings: View {
             } catch { message = error.localizedDescription }
         }.confirmationDialog("Replace library with \(candidate?.items.count ?? 0) records and \(candidate?.workspace.panels.count ?? 0) panels?",isPresented:$preview,titleVisibility:.visible) {
             Button("Replace entire library",role:.destructive) {
-                if let candidate, store.change({ $0 = candidate }) { message = "Restored. Re-enable reminders and reposition panels."; RoomMap.remove() }
+                if let candidate, store.change({ $0 = candidate }) { message = "Restored. Review reminder times and reopen saved tabs from +."; RoomMap.remove() }
             }
             Button("Cancel",role:.cancel) { candidate = nil }
-        } message: { Text("Current work will be overwritten. Back up first. Alerts, indexing and shared widget details will be disabled.") }
+        } message: { Text("Current work will be overwritten. Back up first. Future reminders will request alarms. Saved tabs will require a new sign-in. Notifications, indexing and shared widget details will be disabled.") }
     }
 }
 struct HistorySettings: View {
@@ -159,22 +165,14 @@ struct WidgetSettings: View {
 }
 struct PrivacySettings: View {
     @Environment(Store.self) var store
-    @State private var history = false
     @Environment(\.openURL) var open
     var body: some View {
         PanelPage(title:"Privacy") {
             Toggle("Hide notification text",isOn:store.binding(\.privateNotices)).padding(18).crystal()
             Toggle("Index in Spotlight",isOn:store.binding(\.spotlight)).disabled(store.protected).padding(18).crystal()
             Text("App lock keeps shared details private and disables search indexing. iOS controls preview refresh.").foregroundStyle(.secondary)
-            Toggle("Remember recent pages",isOn:store.binding(\.history)).padding(18).crystal()
-            Portal("Browser history","safari",.blue,"Up to 100 pages") {
-                List {
-                    ForEach(Array(store.db.visits.enumerated()),id:\.offset) { _,url in NavigationLink(url) { Browser(address:url) }.glassRow() }
-                    Button("Clear history",role:.destructive) { history = true }.disabled(store.db.visits.isEmpty)
-                }.litPage().navigationTitle("History").confirmationDialog("Clear browser history?",isPresented:$history) {
-                    Button("Clear",role:.destructive) { store.change { $0.visits.removeAll() } }
-                }
-            }
+            Label("Private browsing",systemImage:"hand.raised.fill").font(.headline)
+            Text("PrePro keeps no browsing history. Ordinary tabs use temporary storage. Only Save tab keeps a page and its website data on this iPhone. Delete a saved tab in AR to remove its profile.").padding(18).crystal()
             Button("System permissions",systemImage:"gear") { if let url = URL(string:UIApplication.openSettingsURLString) { open(url) } }.buttonStyle(.glass)
         }
     }
@@ -185,19 +183,19 @@ struct StorageSettings: View {
     @State private var reset = false
     var body: some View {
         PanelPage(title:"Storage and reset") {
-            LabeledContent("Library size",value:ByteCountFormatter.string(fromByteCount:Int64((try? JSONEncoder().encode(store.db).count) ?? 0),countStyle:.file)).padding(18).crystal()
+            LabeledContent("Library size",value:ByteCountFormatter.string(fromByteCount:Int64((try? JSONEncoder().encode(store.db.durable).count) ?? 0),countStyle:.file)).padding(18).crystal()
             LabeledContent("Records",value:"\(store.db.items.count)").padding(18).crystal()
             Text(store.diagnostic).font(.subheadline)
             Button("Refresh reminders and widgets") { store.publish() }.buttonStyle(.glass)
             Button("Reset preferences",role:.destructive) { reset = true }.buttonStyle(.glass)
             Button("Erase local work",role:.destructive) { erase = true }.buttonStyle(.glass)
         }
-        .confirmationDialog("Reset settings and turn off reminders? Work and lock remain.",isPresented:$reset,titleVisibility:.visible) {
+        .confirmationDialog("Reset preferences? Work, reminder alarms and lock remain.",isPresented:$reset,titleVisibility:.visible) {
             Button("Reset preferences",role:.destructive) { store.change { $0.settings = Preferences() } }
-        }.confirmationDialog("Erase all local work, history and room data permanently? Your lock remains.",isPresented:$erase,titleVisibility:.visible) {
+        }.confirmationDialog("Erase all work, saved tabs, sign-ins and room data permanently? Your lock remains.",isPresented:$erase,titleVisibility:.visible) {
             Button("Erase local work",role:.destructive) {
                 if store.change({ $0 = Library() }) {
-                    PagePreviews.cache.removeAllObjects(); RoomMap.remove()
+                    RoomMap.remove()
                     UNUserNotificationCenter.current().removeAllDeliveredNotifications()
                 }
             }
@@ -235,11 +233,7 @@ struct IntelligenceSettings: View {
                 }
                 Text("Available languages depend on installed on-device recognition.")
             }.glassRow()
-            Section("Hand control") {
-                Toggle("Vector gestures",isOn:Binding(get:{ store.prefs.vectorGestures ?? false },set:{ value in
-                    store.change { $0.settings.vectorGestures = value }
-                })).accessibilityIdentifier("vector")
-                Text("Aim the dot with your index finger. Pinch thumb and finger to select. Hold and move to drag. Pinch twice to zoom in or out. Locked panels stay put. Touch controls remain available.")
+            Section("Depth and layering") {
                 Toggle("People and hand layering",isOn:Binding(get:{ store.prefs.usesLayering },set:{ value in
                     store.change { $0.settings.peopleLayering = value }
                 }))
@@ -259,9 +253,9 @@ struct IntelligenceSettings: View {
                 }
                 Text("PrePro selects 4K at 60 fps when ARKit offers it. Otherwise it follows your priority and shows the selected format in AR.")
                 Picker("Window refresh",selection:store.binding(\.quality)) { Text("Economy").tag(0); Text("Smooth").tag(1) }
-                Toggle("Mute page media initially",isOn:store.binding(\.mute))
+                Toggle("Start new pages muted",isOn:store.binding(\.mute))
                 Stepper("Panel limit · \(store.prefs.panelLimit)",value:store.binding(\.panelLimit),in:max(1,store.db.workspace.panels.count)...15)
-                Text("Up to three browser windows stay loaded. Other pages reopen when selected. Some sites control their own media.")
+                Text("Five web windows can stay live. Select one for sound. Selecting a sixth replaces the least recently used live page. Some players limit simultaneous playback.")
             }.glassRow()
         }.litPage().navigationTitle("Assistant and AR")
     }

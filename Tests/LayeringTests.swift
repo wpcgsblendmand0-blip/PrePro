@@ -53,7 +53,7 @@ final class LayeringTests: XCTestCase {
         joints[9] = CGPoint(x:126,y:36)
         joints[13] = CGPoint(x:150,y:45)
         joints[17] = CGPoint(x:180,y:80)
-        let hand = HandSample(cursor:.zero,ratio:0.2,palm:100,joints:joints,time:0)
+        let hand = HandSample(palm:100,joints:joints,time:0)
         let matte = PeopleMatte(hand:hand,size:size)
         let map = try XCTUnwrap(PlaneProjection(size:size,origin:.init(point:.zero,depth:1),
             right:.init(point:CGPoint(x:256,y:0),depth:1),bottom:.init(point:CGPoint(x:0,y:156),depth:1)))
